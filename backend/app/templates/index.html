@@ -585,7 +585,7 @@
                 <h2 class="text-xl font-bold text-white flex items-center gap-2">
                     <i data-lucide="wand-2" class="w-5 h-5 text-blue-400"></i> Studio de Conversion Préalable vers Markdown (.md)
                 </h2>
-                <p class="text-slate-300 text-sm mt-1">Étape essentielle : Tous les documents (PDF, DOCX, XLSX, HTML) sont pré-convertis en Markdown propre pour garantir un découpage (chunking) et une recherche RAG optimale.</p>
+                <p class="text-slate-300 text-sm mt-1">Étape essentielle : Tous les documents (PDF, DOCX, PPTX, XLSX, HTML) sont pré-convertis en Markdown propre pour garantir un découpage (chunking) et une recherche RAG optimale.</p>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -597,12 +597,12 @@
                             <option value="">-- Choisir une collection --</option>
                         </select>
 
-                        <label class="block text-sm font-medium text-slate-300 mb-2">2. Document Source (PDF, DOCX, XLSX, HTML, TXT)</label>
+                        <label class="block text-sm font-medium text-slate-300 mb-2">2. Document Source (PDF, DOCX, PPTX, XLSX, HTML, TXT)</label>
                         <div id="dropzone" onclick="document.getElementById('file-input').click()" class="border-2 border-dashed border-slate-700 hover:border-blue-500 bg-slate-950/60 p-8 rounded-2xl text-center cursor-pointer transition group">
                             <i data-lucide="file-up" class="w-10 h-10 text-slate-500 group-hover:text-blue-400 mx-auto mb-3 transition"></i>
                             <p class="text-sm text-slate-300 font-medium">Glissez un fichier ici ou cliquez pour parcourir</p>
-                            <p class="text-xs text-slate-500 mt-1">PDF, DOCX, XLSX, HTML, TXT jusqu'à 50MB</p>
-                            <input type="file" id="file-input" onchange="handleFileSelect(event)" class="hidden" accept=".pdf,.docx,.doc,.xlsx,.xls,.html,.txt,.md">
+                            <p class="text-xs text-slate-500 mt-1">PDF, DOCX, PPTX, XLSX, HTML, TXT jusqu'à 50MB</p>
+                            <input type="file" id="file-input" onchange="handleFileSelect(event)" class="hidden" accept=".pdf,.docx,.doc,.pptx,.ppt,.xlsx,.xls,.html,.txt,.md">
                         </div>
 
                         <div id="file-info" class="hidden mt-4 p-4 bg-slate-950 rounded-xl border border-slate-800 flex flex-col gap-3">
@@ -884,10 +884,13 @@
                                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span> Écoute active (2.5s)
                             </span>
                         </h2>
-                        <p class="text-slate-400 text-sm mt-1">Surveillez des répertoires physiques (un par collection) : chaque nouveau document est automatiquement converti en Markdown (.md) et indexé dans Albert API.</p>
+                        <p class="text-slate-400 text-sm mt-1">Surveillez des répertoires locaux ou synchronisez des dossiers SharePoint en lecture seule (un par collection) : chaque document est téléchargé, converti en Markdown (.md) et indexé dans Albert API.</p>
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2.5">
+                        <button onclick="openSharePointConfigModal()" id="btn-sp-config" class="px-3.5 py-2.5 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 hover:text-white font-medium text-xs sm:text-sm rounded-xl border border-cyan-700/50 transition flex items-center gap-2 shadow-sm" title="Configurer l'authentification SharePoint Entra ID par certificat">
+                            <i data-lucide="cloud-cog" class="w-4 h-4 text-cyan-400"></i> Config SharePoint
+                        </button>
                         <button onclick="scanWatchersNow(false)" id="btn-scan-now" class="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white font-medium text-xs sm:text-sm rounded-xl border border-slate-700 transition flex items-center gap-2 shadow-sm" title="Détecter uniquement les nouveaux fichiers">
                             <i data-lucide="scan" class="w-4 h-4 text-indigo-400"></i> Scanner Nouveaux
                         </button>
@@ -1312,12 +1315,92 @@
         </div>
     </div>
 
-    <!-- Modal Nouveau Dossier d'Écoute -->
-    <div id="modal-create-watcher" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden">
-        <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl w-full max-w-lg space-y-4 shadow-2xl">
-            <h3 class="text-lg font-bold text-white flex items-center gap-2">
-                <i data-lucide="folder-plus" class="w-5 h-5 text-indigo-400"></i> Ajouter un Dossier d'Écoute
-            </h3>
+    <!-- Modal Configuration Globale SharePoint (Certificat Entra ID) -->
+    <div id="modal-sharepoint-config" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl w-full max-w-xl space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                    <i data-lucide="cloud-cog" class="w-5 h-5 text-cyan-400"></i> Configuration SharePoint (Entra ID / Certificat)
+                </h3>
+                <button onclick="closeSharePointConfigModal()" class="text-slate-400 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="bg-cyan-950/30 border border-cyan-800/40 rounded-xl p-3 text-xs text-cyan-200 flex items-start gap-2.5">
+                <i data-lucide="shield-check" class="w-4 h-4 text-cyan-400 shrink-0 mt-0.5"></i>
+                <div>
+                    <strong>Mode lecture seule (unidirectionnel) :</strong> Albert utilise exclusivement des requêtes HTTP <code>GET</code> vers Microsoft Graph API (permissions recommandées : <code>Sites.Read.All</code> ou <code>Sites.Selected</code>) pour télécharger les documents et les indexer dans vos collections.
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Tenant ID</label>
+                    <input type="text" id="sp-cfg-tenant-id" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Client ID (Application ID)</label>
+                    <input type="text" id="sp-cfg-client-id" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">Cert Thumbprint (Empreinte SHA-1)</label>
+                <input type="password" id="sp-cfg-cert-thumbprint" autocomplete="off" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="ex: A1B2C3D4E5F6... (40 caractères hexadécimaux)">
+            </div>
+
+            <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">Cert Path (Chemin du certificat sur le serveur : .pem, .key, .pfx, .p12)</label>
+                <input type="text" id="sp-cfg-cert-path" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="ex: D:\certs\sharepoint_app.pem ou /etc/certs/app.pfx">
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Mot de passe certificat (optionnel)</label>
+                    <input type="password" id="sp-cfg-cert-password" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="Laisser vide si non chiffré">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">URL Site SharePoint pour test (optionnel)</label>
+                    <input type="text" id="sp-cfg-test-site-url" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="https://org.sharepoint.com/sites/MonSite">
+                </div>
+            </div>
+
+            <div id="sp-cfg-status" class="hidden rounded-xl p-3 text-xs border"></div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                <button onclick="testSharePointConfig()" id="btn-sp-test" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-700/50 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition">
+                    <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i> Tester la connexion
+                </button>
+                <div class="flex items-center gap-2">
+                    <button onclick="closeSharePointConfigModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white">Annuler</button>
+                    <button onclick="saveSharePointConfig()" id="btn-sp-save" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold rounded-xl transition">Enregistrer</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Nouveau Dossier d'Écoute (Local ou SharePoint) -->
+    <div id="modal-create-watcher" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl w-full max-w-xl space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                    <i data-lucide="folder-plus" class="w-5 h-5 text-indigo-400"></i> Ajouter un Dossier d'Écoute
+                </h3>
+                <button onclick="closeCreateWatcherModal()" class="text-slate-400 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Sélecteur de source Local vs SharePoint -->
+            <div class="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                <button type="button" id="w-src-btn-local" onclick="setWatcherModalSource('local')" class="px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white flex items-center justify-center gap-1.5 transition">
+                    <i data-lucide="hard-drive" class="w-3.5 h-3.5"></i> Répertoire Local
+                </button>
+                <button type="button" id="w-src-btn-sharepoint" onclick="setWatcherModalSource('sharepoint')" class="px-3 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white flex items-center justify-center gap-1.5 transition">
+                    <i data-lucide="cloud-download" class="w-3.5 h-3.5"></i> SharePoint (Lecture seule)
+                </button>
+            </div>
             
             <div>
                 <label class="block text-xs font-medium text-slate-300 mb-1">Collection Cible Albert API</label>
@@ -1326,15 +1409,102 @@
                 </select>
             </div>
 
-            <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1">Répertoire Physique à Surveiller (Chemin système)</label>
-                <input type="text" id="w-create-folder-path" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-4 py-2.5 text-sm font-mono" placeholder="ex: D:\Documents\Factures_2026">
-                <p class="text-[11px] text-slate-500 mt-1">Le dossier sera créé automatiquement s'il n'existe pas encore.</p>
+            <!-- Champs Répertoire Local -->
+            <div id="w-local-fields" class="space-y-3">
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Répertoire Physique à Surveiller (Chemin système)</label>
+                    <input type="text" id="w-create-folder-path" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-4 py-2.5 text-sm font-mono" placeholder="ex: D:\Documents\Factures_2026">
+                    <p class="text-[11px] text-slate-500 mt-1">Le dossier sera créé automatiquement s'il n'existe pas encore.</p>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Filtre fichiers</label>
+                        <input type="text" id="w-create-filter" value="*" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="* ou *.pdf">
+                    </div>
+                    <div class="flex items-end pb-2">
+                        <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                            <input type="checkbox" id="w-create-recursive" class="rounded bg-slate-950 border-slate-700 text-indigo-600">
+                            Inclure les sous-dossiers
+                        </label>
+                    </div>
+                </div>
             </div>
 
-            <div class="flex justify-end gap-3 pt-2">
+            <!-- Champs SharePoint (Lecture seule) -->
+            <div id="w-sharepoint-fields" class="space-y-3 hidden">
+                <div class="bg-cyan-950/30 border border-cyan-800/40 rounded-xl p-2.5 text-[11px] text-cyan-200 flex items-center gap-2">
+                    <i data-lucide="lock" class="w-3.5 h-3.5 text-cyan-400 shrink-0"></i>
+                    <span>Synchronisation unidirectionnelle <strong>SharePoint → Albert</strong> : télécharge uniquement les documents en lecture seule, les convertit en <code>.md</code> et les indexe dans la collection.</span>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">URL du Site SharePoint</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="w-sp-site-url" class="flex-1 bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="https://organisation.sharepoint.com/sites/MonSite">
+                        <button type="button" onclick="browseSharePointInModal('')" id="btn-w-sp-browse" class="px-3 py-2 bg-cyan-950 hover:bg-cyan-900 text-cyan-300 border border-cyan-700/50 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 transition" title="Explorer les bibliothèques et dossiers SharePoint">
+                            <i data-lucide="folder-search" class="w-3.5 h-3.5"></i> Explorer
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Bibliothèque (Drive)</label>
+                        <input type="text" id="w-sp-drive-name" list="w-sp-drives-datalist" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="Documents (défaut)">
+                        <datalist id="w-sp-drives-datalist"></datalist>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Dossier distant dans la bibliothèque</label>
+                        <input type="text" id="w-sp-remote-folder" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="ex: General/Procedures (vide = racine)">
+                    </div>
+                </div>
+
+                <!-- Explorateur interactif de sous-dossiers SharePoint -->
+                <div id="w-sp-browser-box" class="hidden bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
+                    <div class="flex items-center justify-between text-[11px] text-slate-400">
+                        <span id="w-sp-browser-breadcrumb" class="font-mono text-cyan-300 truncate">/</span>
+                        <button type="button" onclick="browseSharePointParent()" class="text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-900 border border-slate-800">↑ Parent</button>
+                    </div>
+                    <div id="w-sp-browser-list" class="max-h-36 overflow-y-auto custom-scrollbar space-y-1 text-xs"></div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Filtre fichiers</label>
+                        <input type="text" id="w-sp-filter" value="*" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-mono" placeholder="* ou *.pdf">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Sync auto (min)</label>
+                        <input type="number" id="w-sp-interval" value="15" min="1" max="1440" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-mono">
+                    </div>
+                    <div class="flex items-end pb-2">
+                        <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                            <input type="checkbox" id="w-sp-recursive" checked class="rounded bg-slate-950 border-slate-700 text-cyan-600">
+                            Sous-dossiers
+                        </label>
+                    </div>
+                </div>
+
+                <details class="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                    <summary class="text-xs font-medium text-slate-300 cursor-pointer select-none">Identifiants Entra ID spécifiques (optionnel — par défaut utilise Config SharePoint)</summary>
+                    <div class="mt-3 space-y-2.5">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <input type="text" id="w-sp-tenant-id" class="w-full bg-slate-900 border border-slate-700 text-white rounded-lg px-3 py-1.5 text-xs font-mono" placeholder="Tenant ID (optionnel)">
+                            <input type="text" id="w-sp-client-id" class="w-full bg-slate-900 border border-slate-700 text-white rounded-lg px-3 py-1.5 text-xs font-mono" placeholder="Client ID (optionnel)">
+                        </div>
+                        <input type="password" id="w-sp-cert-thumbprint" autocomplete="off" class="w-full bg-slate-900 border border-slate-700 text-white rounded-lg px-3 py-1.5 text-xs font-mono" placeholder="Cert Thumbprint SHA-1 (optionnel)">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <input type="text" id="w-sp-cert-path" class="w-full bg-slate-900 border border-slate-700 text-white rounded-lg px-3 py-1.5 text-xs font-mono" placeholder="Cert Path .pem / .pfx (optionnel)">
+                            <input type="password" id="w-sp-cert-password" class="w-full bg-slate-900 border border-slate-700 text-white rounded-lg px-3 py-1.5 text-xs font-mono" placeholder="Mot de passe cert (optionnel)">
+                        </div>
+                        <input type="text" id="w-sp-local-dir" class="w-full bg-slate-900 border border-slate-700 text-white rounded-lg px-3 py-1.5 text-xs font-mono" placeholder="Dossier local de téléchargement (optionnel, auto par défaut)">
+                    </div>
+                </details>
+            </div>
+
+            <div class="flex justify-end gap-3 pt-2 border-t border-slate-800">
                 <button onclick="closeCreateWatcherModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white">Annuler</button>
-                <button onclick="createWatcherSubmit()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium rounded-xl">Enregistrer & Démarrer l'Écoute</button>
+                <button onclick="createWatcherSubmit()" id="btn-create-watcher-submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium rounded-xl">Enregistrer & Démarrer l'Écoute</button>
             </div>
         </div>
     </div>
@@ -2011,6 +2181,7 @@
                     else if (l.category.includes("LLM")) color = "text-emerald-400";
                     else if (l.category.includes("CONVERTER")) color = "text-blue-400";
                     else if (l.category.includes("WATCHER")) color = "text-indigo-400";
+                    else if (l.category.includes("SHAREPOINT")) color = "text-cyan-400";
 
                     return `<div class="${color} py-0.5 border-b border-slate-900/60 flex items-start gap-2">
                         <span class="text-slate-500 shrink-0">[${l.category}]</span>
@@ -2539,32 +2710,77 @@
 
             grid.innerHTML = watchers.map(w => {
                 const isActive = w.enabled !== false && w.is_active !== false;
+                const isSP = w.source_type === 'sharepoint';
+                const sp = w.sharepoint_config || {};
+                const syncStatus = w.last_sync_status || 'idle';
+                const lastSyncTxt = w.last_sync_at ? new Date(w.last_sync_at).toLocaleString() : 'Jamais';
+                const safeColName = (w.collection_name || '').replace(/'/g, "\\'");
+
+                let spStatusPill = '';
+                if (isSP) {
+                    if (syncStatus === 'syncing') {
+                        spStatusPill = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30"><i data-lucide="loader-2" class="w-2.5 h-2.5 animate-spin"></i> Sync en cours...</span>`;
+                    } else if (syncStatus === 'error') {
+                        const safeErr = (w.last_sync_error || 'Erreur SharePoint').replace(/"/g, '&quot;');
+                        spStatusPill = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30" title="${safeErr}">⚠️ Erreur sync</span>`;
+                    } else if (syncStatus === 'ok') {
+                        spStatusPill = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">✓ ${w.last_sync_remote_count || 0} fichier(s)</span>`;
+                    }
+                }
+
+                const borderCls = isActive
+                    ? (isSP ? 'border-cyan-500/35 shadow-lg shadow-cyan-950/20' : 'border-indigo-500/30 shadow-lg shadow-indigo-950/20')
+                    : 'border-slate-800 opacity-75';
+
                 return `
-                <div class="bg-slate-900 border ${isActive ? 'border-indigo-500/30 shadow-lg shadow-indigo-950/20' : 'border-slate-800 opacity-75'} p-5 rounded-2xl space-y-3 flex flex-col justify-between">
+                <div class="bg-slate-900 border ${borderCls} p-5 rounded-2xl space-y-3 flex flex-col justify-between">
                     <div class="space-y-2">
-                        <div class="flex items-center justify-between">
-                            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${isActive ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-slate-800 text-slate-400'}">
-                                <span class="w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-400 animate-ping' : 'bg-slate-500'}"></span>
-                                ${isActive ? 'ÉCOUTE ACTIVE' : 'EN PAUSE'}
-                            </span>
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${isActive ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-slate-800 text-slate-400'}">
+                                    <span class="w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-400 animate-ping' : 'bg-slate-500'}"></span>
+                                    ${isActive ? 'ACTIF' : 'PAUSE'}
+                                </span>
+                                ${isSP ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">☁️ SHAREPOINT · LECTURE SEULE</span>` : ''}
+                            </div>
                             <span class="text-[10px] font-mono text-indigo-400 bg-indigo-950/50 px-2 py-0.5 rounded border border-indigo-800/40">${w.collection_name}</span>
                         </div>
 
-                        <div>
-                            <p class="text-xs font-bold text-white truncate font-mono" title="${w.folder_path}">${w.folder_path}</p>
-                            <p class="text-[11px] text-slate-400 mt-0.5">Fichiers surveillés: <span class="text-slate-200 font-semibold">${w.supported_formats ? w.supported_formats.join(', ') : '.pdf, .docx, .doc'}</span></p>
-                        </div>
+                        ${isSP ? `
+                            <div class="space-y-1">
+                                <p class="text-xs font-bold text-cyan-200 truncate font-mono" title="${sp.site_url || ''}">${sp.site_url || 'Site SharePoint'}</p>
+                                <p class="text-[11px] text-slate-300 font-mono truncate" title="${(sp.drive_name || 'Documents') + '/' + (sp.remote_folder_path || '')}">
+                                    📂 ${sp.drive_name || 'Documents'} / ${sp.remote_folder_path || '(racine)'}
+                                </p>
+                                <div class="flex items-center justify-between gap-2 text-[10px] text-slate-400 pt-0.5 flex-wrap">
+                                    <span>Sync auto: <strong class="text-slate-200">${sp.sync_interval_minutes || 15} min</strong> · Dernière: ${lastSyncTxt}</span>
+                                    ${spStatusPill}
+                                </div>
+                                ${syncStatus === 'error' && w.last_sync_error ? `<p class="text-[10px] text-rose-400 bg-rose-950/30 border border-rose-900/40 rounded-lg px-2 py-1 line-clamp-2" title="${(w.last_sync_error || '').replace(/"/g, '&quot;')}">${w.last_sync_error}</p>` : ''}
+                            </div>
+                        ` : `
+                            <div>
+                                <p class="text-xs font-bold text-white truncate font-mono" title="${w.folder_path}">${w.folder_path}</p>
+                                <p class="text-[11px] text-slate-400 mt-0.5">Fichiers surveillés: <span class="text-slate-200 font-semibold">${w.supported_formats ? w.supported_formats.join(', ') : '.pdf, .docx, .pptx, .xlsx'}</span></p>
+                            </div>
+                        `}
                     </div>
 
                     <div class="pt-3 border-t border-slate-800 flex items-center justify-between gap-2 flex-wrap">
-                        <div class="flex items-center gap-1.5">
+                        <div class="flex items-center gap-1.5 flex-wrap">
                             <button onclick="toggleWatcherStatus('${w.id}', ${!isActive})" class="px-2.5 py-1.5 ${isActive ? 'bg-slate-800 hover:bg-amber-950/40 text-slate-200 hover:text-amber-300 border border-slate-700' : 'bg-emerald-600 hover:bg-emerald-500 text-white'} rounded-xl text-xs font-semibold transition flex items-center gap-1.5">
                                 <i data-lucide="${isActive ? 'pause' : 'play'}" class="w-3.5 h-3.5"></i>
                                 <span>${isActive ? 'Pause' : 'Démarrer'}</span>
                             </button>
-                            <button id="btn-rescan-watcher-${w.id}" onclick="rescanSingleWatcher('${w.id}', '${(w.collection_name || '').replace(/'/g, "\\'")}')" class="px-2.5 py-1.5 bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-semibold transition flex items-center gap-1.5" title="Re-convertir (.md) et ré-indexer tous les fichiers de ce répertoire">
+                            ${isSP ? `
+                                <button id="btn-sync-sp-${w.id}" onclick="syncSharePointWatcher('${w.id}', false)" class="px-2.5 py-1.5 bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/30 rounded-xl text-xs font-semibold transition flex items-center gap-1.5" title="Télécharger les nouveaux/modifiés depuis SharePoint et indexer">
+                                    <i data-lucide="cloud-download" class="w-3.5 h-3.5"></i>
+                                    <span>Sync SharePoint</span>
+                                </button>
+                            ` : ''}
+                            <button id="btn-rescan-watcher-${w.id}" onclick="rescanSingleWatcher('${w.id}', '${safeColName}')" class="px-2.5 py-1.5 bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-semibold transition flex items-center gap-1.5" title="Re-convertir (.md) et ré-indexer tous les fichiers de ce répertoire">
                                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-                                <span>Regénérer dossier</span>
+                                <span>Regénérer</span>
                             </button>
                         </div>
                         <button onclick="deleteWatcher('${w.id}')" class="text-slate-500 hover:text-rose-400 p-1.5 rounded-lg hover:bg-slate-800/60 transition" title="Supprimer ce watcher">
@@ -2655,7 +2871,7 @@
             if (force && !confirm("Voulez-vous forcer la re-conversion (.md) et la ré-indexation de TOUS les fichiers présents dans les dossiers d'écoute actifs ?")) {
                 return;
             }
-            const btn = document.getElementById(force ? 'btn-force-rescan-now' : 'btn-scan-now');
+            const btn = document.getElementById(force ? 'btn-force-rescan-all' : 'btn-scan-now');
             const origHtml = btn ? btn.innerHTML : '';
             if (btn) {
                 btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Traitement...';
@@ -2664,15 +2880,37 @@
             }
 
             try {
-                const res = await fetch(`${API_BASE}/watchers/scan-now`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ force: Boolean(force) })
+                const res = await fetch(`${API_BASE}/watchers/scan-now?force=${force ? 'true' : 'false'}`, {
+                    method: 'POST'
                 });
                 const data = await res.json();
                 await fetchLiveWatcherData(true);
             } catch (e) {
                 alert("Erreur lors du scan des dossiers.");
+            } finally {
+                if (btn) {
+                    btn.innerHTML = origHtml;
+                    btn.disabled = false;
+                    lucide.createIcons();
+                }
+            }
+        }
+
+        async function syncSharePointWatcher(watcherId, force = false) {
+            const btn = document.getElementById(`btn-sync-sp-${watcherId}`);
+            const origHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Sync...';
+                btn.disabled = true;
+                lucide.createIcons();
+            }
+            try {
+                const res = await fetch(`${API_BASE}/watchers/${watcherId}/sync?force=${force ? 'true' : 'false'}`, { method: 'POST' });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                await fetchLiveWatcherData(true);
+            } catch (err) {
+                alert(`Erreur synchronisation SharePoint : ${err.message}`);
             } finally {
                 if (btn) {
                     btn.innerHTML = origHtml;
@@ -2726,34 +2964,279 @@
             } catch (e) {}
         }
 
-        function openCreateWatcherModal() {
+        let currentWatcherModalSource = 'local';
+
+        function setWatcherModalSource(sourceType) {
+            currentWatcherModalSource = sourceType === 'sharepoint' ? 'sharepoint' : 'local';
+            const localFields = document.getElementById('w-local-fields');
+            const spFields = document.getElementById('w-sharepoint-fields');
+            const btnLocal = document.getElementById('w-src-btn-local');
+            const btnSp = document.getElementById('w-src-btn-sharepoint');
+            const submitBtn = document.getElementById('btn-create-watcher-submit');
+
+            if (currentWatcherModalSource === 'sharepoint') {
+                localFields.classList.add('hidden');
+                spFields.classList.remove('hidden');
+                btnSp.className = "px-3 py-2 rounded-lg text-xs font-semibold bg-cyan-600 text-white flex items-center justify-center gap-1.5 transition";
+                btnLocal.className = "px-3 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white flex items-center justify-center gap-1.5 transition";
+                if (submitBtn) {
+                    submitBtn.innerText = "Enregistrer & Synchroniser SharePoint";
+                    submitBtn.className = "px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium rounded-xl";
+                }
+            } else {
+                spFields.classList.add('hidden');
+                localFields.classList.remove('hidden');
+                btnLocal.className = "px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white flex items-center justify-center gap-1.5 transition";
+                btnSp.className = "px-3 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white flex items-center justify-center gap-1.5 transition";
+                if (submitBtn) {
+                    submitBtn.innerText = "Enregistrer & Démarrer l'Écoute";
+                    submitBtn.className = "px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium rounded-xl";
+                }
+            }
+            lucide.createIcons();
+        }
+
+        function openCreateWatcherModal(defaultSource = 'local') {
             document.getElementById('modal-create-watcher').classList.remove('hidden');
+            setWatcherModalSource(defaultSource);
             populateCollectionDropdowns();
+            lucide.createIcons();
         }
 
         function closeCreateWatcherModal() {
             document.getElementById('modal-create-watcher').classList.add('hidden');
         }
 
+        async function browseSharePointInModal(targetFolder = null) {
+            const siteUrl = document.getElementById('w-sp-site-url').value.trim();
+            if (!siteUrl) return alert("Veuillez saisir l'URL du site SharePoint avant d'explorer.");
+            const driveName = document.getElementById('w-sp-drive-name').value.trim();
+            const folderPath = targetFolder !== null ? targetFolder : document.getElementById('w-sp-remote-folder').value.trim();
+
+            const btn = document.getElementById('btn-w-sp-browse');
+            const origHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i>';
+                btn.disabled = true;
+                lucide.createIcons();
+            }
+
+            const payload = {
+                site_url: siteUrl,
+                drive_name: driveName || null,
+                folder_path: folderPath || ""
+            };
+            const tid = document.getElementById('w-sp-tenant-id').value.trim();
+            const cid = document.getElementById('w-sp-client-id').value.trim();
+            const thumb = document.getElementById('w-sp-cert-thumbprint').value.trim();
+            const cpath = document.getElementById('w-sp-cert-path').value.trim();
+            const cpwd = document.getElementById('w-sp-cert-password').value;
+            if (tid) payload.tenant_id = tid;
+            if (cid) payload.client_id = cid;
+            if (thumb) payload.cert_thumbprint = thumb;
+            if (cpath) payload.cert_path = cpath;
+            if (cpwd) payload.cert_password = cpwd;
+
+            try {
+                const res = await fetch(`${API_BASE}/sharepoint/browse`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+
+                // Peupler la datalist des bibliothèques
+                const dl = document.getElementById('w-sp-drives-datalist');
+                if (dl && Array.isArray(data.drives)) {
+                    dl.innerHTML = data.drives.map(d => `<option value="${(d.name || '').replace(/"/g, '&quot;')}"></option>`).join('');
+                }
+                if (data.current_drive && !driveName) {
+                    document.getElementById('w-sp-drive-name').value = data.current_drive.name || '';
+                }
+
+                document.getElementById('w-sp-remote-folder').value = data.folder_path || '';
+                document.getElementById('w-sp-browser-box').classList.remove('hidden');
+                document.getElementById('w-sp-browser-breadcrumb').innerText = `${data.current_drive?.name || 'Documents'} / ${data.folder_path || ''}`;
+
+                const listEl = document.getElementById('w-sp-browser-list');
+                const folderRows = (data.folders || []).map(f => {
+                    const safePath = (f.path || '').replace(/'/g, "\\'");
+                    return `<button type="button" onclick="browseSharePointInModal('${safePath}')" class="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-cyan-300 flex items-center justify-between gap-2 transition">
+                        <span class="truncate">📁 ${f.name}</span>
+                        <span class="text-[10px] text-slate-500">${f.child_count || 0} élém.</span>
+                    </button>`;
+                }).join('');
+                const fileSummary = (data.files || []).length > 0
+                    ? `<div class="px-2.5 py-1 text-[11px] text-slate-400 border-t border-slate-800/80 mt-1 pt-1.5">📄 ${data.files.length} fichier(s) dans ce dossier</div>`
+                    : '';
+                listEl.innerHTML = (folderRows || '<p class="text-[11px] text-slate-500 px-2 py-1">Aucun sous-dossier ici.</p>') + fileSummary;
+            } catch (err) {
+                alert(`Erreur exploration SharePoint : ${err.message}`);
+            } finally {
+                if (btn) {
+                    btn.innerHTML = origHtml;
+                    btn.disabled = false;
+                    lucide.createIcons();
+                }
+            }
+        }
+
+        function browseSharePointParent() {
+            const cur = (document.getElementById('w-sp-remote-folder').value || '').trim().replace(/^\/+|\/+$/g, '');
+            if (!cur) return browseSharePointInModal('');
+            const parts = cur.split('/');
+            parts.pop();
+            browseSharePointInModal(parts.join('/'));
+        }
+
+        async function openSharePointConfigModal() {
+            document.getElementById('modal-sharepoint-config').classList.remove('hidden');
+            const statusBox = document.getElementById('sp-cfg-status');
+            statusBox.classList.add('hidden');
+            try {
+                const res = await fetch(`${API_BASE}/sharepoint/config`);
+                if (res.ok) {
+                    const cfg = await res.json();
+                    document.getElementById('sp-cfg-tenant-id').value = cfg.tenant_id || '';
+                    document.getElementById('sp-cfg-client-id').value = cfg.client_id || '';
+                    document.getElementById('sp-cfg-cert-thumbprint').value = cfg.has_cert_thumbprint ? '********' : '';
+                    document.getElementById('sp-cfg-cert-path').value = cfg.cert_path || '';
+                    document.getElementById('sp-cfg-cert-password').value = cfg.has_cert_password ? '********' : '';
+                }
+            } catch (e) {}
+            lucide.createIcons();
+        }
+
+        function closeSharePointConfigModal() {
+            document.getElementById('modal-sharepoint-config').classList.add('hidden');
+        }
+
+        function _showSpConfigStatus(ok, message) {
+            const box = document.getElementById('sp-cfg-status');
+            box.classList.remove('hidden');
+            box.className = ok
+                ? 'rounded-xl p-3 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300'
+                : 'rounded-xl p-3 text-xs border bg-rose-950/40 border-rose-700/50 text-rose-300';
+            box.innerText = message;
+        }
+
+        async function testSharePointConfig() {
+            const btn = document.getElementById('btn-sp-test');
+            const origHtml = btn.innerHTML;
+            btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Test en cours...';
+            btn.disabled = true;
+            lucide.createIcons();
+
+            const payload = {
+                tenant_id: document.getElementById('sp-cfg-tenant-id').value.trim(),
+                client_id: document.getElementById('sp-cfg-client-id').value.trim(),
+                cert_thumbprint: document.getElementById('sp-cfg-cert-thumbprint').value.trim(),
+                cert_path: document.getElementById('sp-cfg-cert-path').value.trim(),
+                cert_password: document.getElementById('sp-cfg-cert-password').value,
+                site_url: document.getElementById('sp-cfg-test-site-url').value.trim() || null
+            };
+
+            try {
+                const res = await fetch(`${API_BASE}/sharepoint/test`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                let msg = `✅ ${data.message}`;
+                if (Array.isArray(data.drives) && data.drives.length > 0) {
+                    msg += ` Bibliothèques : ${data.drives.map(d => d.name).join(', ')}`;
+                }
+                _showSpConfigStatus(true, msg);
+            } catch (err) {
+                _showSpConfigStatus(false, `❌ ${err.message}`);
+            } finally {
+                btn.innerHTML = origHtml;
+                btn.disabled = false;
+                lucide.createIcons();
+            }
+        }
+
+        async function saveSharePointConfig() {
+            const payload = {
+                tenant_id: document.getElementById('sp-cfg-tenant-id').value.trim(),
+                client_id: document.getElementById('sp-cfg-client-id').value.trim(),
+                cert_thumbprint: document.getElementById('sp-cfg-cert-thumbprint').value.trim(),
+                cert_path: document.getElementById('sp-cfg-cert-path').value.trim(),
+                cert_password: document.getElementById('sp-cfg-cert-password').value
+            };
+            try {
+                const res = await fetch(`${API_BASE}/sharepoint/config`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                _showSpConfigStatus(true, "✅ Configuration SharePoint enregistrée.");
+                setTimeout(() => closeSharePointConfigModal(), 700);
+            } catch (err) {
+                _showSpConfigStatus(false, `❌ ${err.message}`);
+            }
+        }
+
         async function createWatcherSubmit() {
             const colSelect = document.getElementById('w-create-col-select').value;
-            const folderPath = document.getElementById('w-create-folder-path').value.trim();
+            if (!colSelect) {
+                return alert("Veuillez sélectionner une collection cible Albert API.");
+            }
 
-            if (!colSelect || !folderPath) {
-                return alert("Veuillez remplir la collection et le chemin du dossier.");
+            let bodyPayload;
+            if (currentWatcherModalSource === 'sharepoint') {
+                const siteUrl = document.getElementById('w-sp-site-url').value.trim();
+                if (!siteUrl) {
+                    return alert("Veuillez saisir l'URL du site SharePoint.");
+                }
+                bodyPayload = {
+                    collection_id: colSelect,
+                    collection_name: colSelect,
+                    source_type: 'sharepoint',
+                    folder_path: document.getElementById('w-sp-local-dir').value.trim(),
+                    filter_pattern: document.getElementById('w-sp-filter').value.trim() || '*',
+                    recursive: document.getElementById('w-sp-recursive').checked,
+                    enabled: true,
+                    is_active: true,
+                    sharepoint_config: {
+                        site_url: siteUrl,
+                        drive_name: document.getElementById('w-sp-drive-name').value.trim(),
+                        remote_folder_path: document.getElementById('w-sp-remote-folder').value.trim(),
+                        sync_interval_minutes: parseInt(document.getElementById('w-sp-interval').value || '15', 10) || 15,
+                        tenant_id: document.getElementById('w-sp-tenant-id').value.trim(),
+                        client_id: document.getElementById('w-sp-client-id').value.trim(),
+                        cert_thumbprint: document.getElementById('w-sp-cert-thumbprint').value.trim(),
+                        cert_path: document.getElementById('w-sp-cert-path').value.trim(),
+                        cert_password: document.getElementById('w-sp-cert-password').value || null
+                    }
+                };
+            } else {
+                const folderPath = document.getElementById('w-create-folder-path').value.trim();
+                if (!folderPath) {
+                    return alert("Veuillez saisir le chemin du dossier physique.");
+                }
+                bodyPayload = {
+                    collection_id: colSelect,
+                    collection_name: colSelect,
+                    source_type: 'local',
+                    folder_path: folderPath,
+                    filter_pattern: document.getElementById('w-create-filter').value.trim() || '*',
+                    recursive: document.getElementById('w-create-recursive').checked,
+                    enabled: true,
+                    is_active: true
+                };
             }
 
             try {
                 const res = await fetch(`${API_BASE}/watchers`, {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        collection_id: colSelect,
-                        collection_name: colSelect,
-                        folder_path: folderPath,
-                        enabled: true,
-                        is_active: true
-                    })
+                    body: JSON.stringify(bodyPayload)
                 });
 
                 if (!res.ok) {

@@ -13,10 +13,12 @@ from app.core.config import settings
 from app.core.logger import log_event
 from app.services.converter import DocumentConverter
 from app.services.albert_client import albert_client
+from app.services.sharepoint_client import sharepoint_client
 
 WATCHERS_CONFIG_FILE = os.path.join(settings.STORAGE_DIR, "watchers_config.json")
 WATCHERS_HISTORY_FILE = os.path.join(settings.STORAGE_DIR, "watchers_history.json")
-SUPPORTED_EXTENSIONS = {'.pdf', '.docx', '.doc', '.xlsx', '.xls', '.html', '.htm', '.txt', '.md'}
+SHAREPOINT_SYNC_STATE_FILE = os.path.join(settings.STORAGE_DIR, "sharepoint_sync_state.json")
+SUPPORTED_EXTENSIONS = {'.pdf', '.docx', '.doc', '.pptx', '.ppt', '.xlsx', '.xls', '.html', '.htm', '.txt', '.md'}
 
 class WatcherService:
     """
@@ -30,16 +32,51 @@ class WatcherService:
         self._semaphore = asyncio.Semaphore(2)  # Jusqu'à 2 conversions en parallèle pour ne pas saturer l'API
         self._active_file_keys: Set[Tuple[str, int, int]] = set()
         self._active_task_ids: Set[str] = set()
+        self._sp_syncing_ids: Set[str] = set()
         self._ensure_storage_files()
 
     def _ensure_storage_files(self):
         os.makedirs(settings.STORAGE_DIR, exist_ok=True)
+        os.makedirs(settings.SHAREPOINT_SYNC_DIR, exist_ok=True)
         if not os.path.exists(WATCHERS_CONFIG_FILE):
             with open(WATCHERS_CONFIG_FILE, "w", encoding="utf-8") as f:
                 json.dump([], f, indent=2)
         if not os.path.exists(WATCHERS_HISTORY_FILE):
             with open(WATCHERS_HISTORY_FILE, "w", encoding="utf-8") as f:
                 json.dump([], f, indent=2)
+        if not os.path.exists(SHAREPOINT_SYNC_STATE_FILE):
+            with open(SHAREPOINT_SYNC_STATE_FILE, "w", encoding="utf-8") as f:
+                json.dump({}, f, indent=2)
+
+    def _get_sp_sync_state(self) -> Dict[str, Dict[str, Any]]:
+        self._ensure_storage_files()
+        try:
+            with open(SHAREPOINT_SYNC_STATE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _save_sp_sync_state(self, state: Dict[str, Dict[str, Any]]):
+        self._ensure_storage_files()
+        with open(SHAREPOINT_SYNC_STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2, ensure_ascii=False)
+
+    @staticmethod
+    def sanitize_watcher_for_api(watcher: Dict[str, Any]) -> Dict[str, Any]:
+        """Retourne une copie du watcher sans exposer cert_thumbprint ni cert_password en clair."""
+        copy = dict(watcher)
+        if isinstance(copy.get("sharepoint_config"), dict):
+            sp_copy = dict(copy["sharepoint_config"])
+            has_pwd = bool(sp_copy.pop("cert_password", ""))
+            has_thumb = bool(sp_copy.pop("cert_thumbprint", ""))
+            sp_copy["has_cert_password"] = has_pwd
+            sp_copy["has_cert_thumbprint"] = has_thumb
+            copy["sharepoint_config"] = sp_copy
+        return copy
+
+    def get_watchers_public(self) -> List[Dict[str, Any]]:
+        return [self.sanitize_watcher_for_api(w) for w in self.get_watchers()]
 
     def get_watchers(self) -> List[Dict[str, Any]]:
         self._ensure_storage_files()
@@ -93,25 +130,92 @@ class WatcherService:
         self, 
         collection_id: str, 
         collection_name: str, 
-        folder_path: str, 
+        folder_path: str = "", 
         filter_pattern: str = "*", 
         enabled: bool = True, 
         recursive: bool = False,
-        watcher_id: Optional[str] = None
+        watcher_id: Optional[str] = None,
+        source_type: str = "local",
+        sharepoint_config: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         watchers = self.get_watchers()
-        clean_path = os.path.normpath(folder_path.strip())
-        
+        src_type = (source_type or "local").strip().lower()
+        if src_type not in {"local", "sharepoint"}:
+            raise ValueError(f"Type de source invalide : '{src_type}' (attendu: 'local' ou 'sharepoint')")
+
+        is_new = not watcher_id
+        if is_new:
+            watcher_id = f"watch_{str(uuid.uuid4())[:8]}"
+
+        existing_watcher = None
+        if not is_new:
+            for w in watchers:
+                if w.get("id") == watcher_id:
+                    existing_watcher = w
+                    break
+            if not existing_watcher:
+                raise ValueError(f"Watcher #{watcher_id} introuvable")
+
+        cleaned_sp_cfg: Optional[Dict[str, Any]] = None
+        if src_type == "sharepoint":
+            sp_in = sharepoint_config or {}
+            site_url = (sp_in.get("site_url") or "").strip()
+            if not site_url:
+                raise ValueError("L'URL du site SharePoint (site_url) est obligatoire.")
+            sync_interval = int(sp_in.get("sync_interval_minutes") or 15)
+            if sync_interval < 1:
+                sync_interval = 1
+
+            prev_pwd = ""
+            prev_thumb = ""
+            if existing_watcher and isinstance(existing_watcher.get("sharepoint_config"), dict):
+                prev_pwd = existing_watcher["sharepoint_config"].get("cert_password", "")
+                prev_thumb = existing_watcher["sharepoint_config"].get("cert_thumbprint", "")
+
+            raw_pwd = sp_in.get("cert_password")
+            effective_pwd = prev_pwd if (raw_pwd is None or raw_pwd == "********") else str(raw_pwd)
+
+            raw_thumb = sp_in.get("cert_thumbprint")
+            effective_thumb = (
+                prev_thumb
+                if (raw_thumb is None or str(raw_thumb).strip() == "********")
+                else sharepoint_client.normalize_thumbprint(str(raw_thumb))
+            )
+
+            cleaned_sp_cfg = {
+                "site_url": site_url,
+                "drive_name": (sp_in.get("drive_name") or "").strip(),
+                "remote_folder_path": (sp_in.get("remote_folder_path") or "").strip().strip("/"),
+                "sync_interval_minutes": sync_interval,
+                "tenant_id": (sp_in.get("tenant_id") or "").strip(),
+                "client_id": (sp_in.get("client_id") or "").strip(),
+                "cert_thumbprint": effective_thumb,
+                "cert_path": (sp_in.get("cert_path") or "").strip(),
+                "cert_password": effective_pwd,
+            }
+
+            # Dossier miroir local en lecture seule pour stocker les fichiers téléchargés depuis SharePoint
+            raw_folder = (folder_path or "").strip()
+            if not raw_folder:
+                clean_path = os.path.normpath(os.path.join(settings.SHAREPOINT_SYNC_DIR, watcher_id))
+            else:
+                clean_path = os.path.normpath(raw_folder)
+        else:
+            raw_folder = (folder_path or "").strip()
+            if not raw_folder:
+                raise ValueError("Le chemin du répertoire à surveiller est obligatoire.")
+            clean_path = os.path.normpath(raw_folder)
+
         # Créer le répertoire physique s'il n'existe pas
         try:
             os.makedirs(clean_path, exist_ok=True)
         except Exception as e:
             log_event("WATCHER", f"⚠️ Impossible de créer le dossier surveillé '{clean_path}': {e}", level="WARNING")
 
-        if not watcher_id:
-            watcher_id = f"watch_{str(uuid.uuid4())[:8]}"
+        if is_new:
             watcher = {
                 "id": watcher_id,
+                "source_type": src_type,
                 "collection_id": str(collection_id),
                 "collection_name": collection_name or f"Collection {collection_id}",
                 "folder_path": clean_path,
@@ -122,36 +226,54 @@ class WatcherService:
                 "last_scan_at": None,
                 "total_processed": 0
             }
+            if cleaned_sp_cfg is not None:
+                watcher["sharepoint_config"] = cleaned_sp_cfg
+                watcher["last_sync_at"] = None
+                watcher["last_sync_status"] = "idle"
+                watcher["last_sync_error"] = None
+                watcher["last_sync_downloaded"] = 0
+                watcher["last_sync_remote_count"] = 0
             watchers.append(watcher)
-            log_event("WATCHER", f"📁 Nouveau dossier d'écoute créé : '{clean_path}' -> Collection '{collection_name}' (ID: {collection_id})")
+            if src_type == "sharepoint":
+                log_event("SHAREPOINT", f"☁️ Nouvelle synchronisation SharePoint (lecture seule) créée : '{cleaned_sp_cfg['site_url']}' / '{cleaned_sp_cfg['remote_folder_path'] or '/'}' -> Collection '{collection_name}' (ID: {collection_id})")
+            else:
+                log_event("WATCHER", f"📁 Nouveau dossier d'écoute créé : '{clean_path}' -> Collection '{collection_name}' (ID: {collection_id})")
         else:
-            watcher = None
-            for w in watchers:
-                if w.get("id") == watcher_id:
-                    w.update({
-                        "collection_id": str(collection_id),
-                        "collection_name": collection_name or w.get("collection_name"),
-                        "folder_path": clean_path,
-                        "filter_pattern": filter_pattern or "*",
-                        "enabled": bool(enabled),
-                        "recursive": bool(recursive)
-                    })
-                    watcher = w
-                    break
-            if not watcher:
-                raise ValueError(f"Watcher #{watcher_id} introuvable")
+            existing_watcher.update({
+                "source_type": src_type,
+                "collection_id": str(collection_id),
+                "collection_name": collection_name or existing_watcher.get("collection_name"),
+                "folder_path": clean_path,
+                "filter_pattern": filter_pattern or "*",
+                "enabled": bool(enabled),
+                "recursive": bool(recursive)
+            })
+            if cleaned_sp_cfg is not None:
+                existing_watcher["sharepoint_config"] = cleaned_sp_cfg
+            watcher = existing_watcher
             log_event("WATCHER", f"✏️ Dossier d'écoute #{watcher_id} mis à jour : '{clean_path}'")
 
         self.save_watchers(watchers)
-        # Déclencher un scan asynchrone immédiat après création/mise à jour
-        asyncio.create_task(self.scan_all_folders())
-        return watcher
+        # Déclencher immédiatement la synchro SharePoint ou le scan local
+        try:
+            loop = asyncio.get_running_loop()
+            if src_type == "sharepoint" and bool(enabled):
+                loop.create_task(self.sync_sharepoint_watcher(watcher_id))
+            else:
+                loop.create_task(self.scan_all_folders())
+        except RuntimeError:
+            pass
+        return self.sanitize_watcher_for_api(watcher)
 
     def delete_watcher(self, watcher_id: str) -> bool:
         watchers = self.get_watchers()
         new_watchers = [w for w in watchers if w.get("id") != watcher_id]
         if len(new_watchers) != len(watchers):
             self.save_watchers(new_watchers)
+            sp_state = self._get_sp_sync_state()
+            if watcher_id in sp_state:
+                sp_state.pop(watcher_id, None)
+                self._save_sp_sync_state(sp_state)
             log_event("WATCHER", f"🗑️ Dossier d'écoute #{watcher_id} supprimé")
             return True
         return False
@@ -169,8 +291,16 @@ class WatcherService:
             status_txt = "ACTIVÉ" if target["enabled"] else "EN PAUSE"
             log_event("WATCHER", f"🔄 Dossier d'écoute #{watcher_id} ({target.get('collection_name')}) -> {status_txt}")
             if target["enabled"]:
-                asyncio.create_task(self.scan_all_folders())
-        return target
+                try:
+                    loop = asyncio.get_running_loop()
+                    if target.get("source_type") == "sharepoint":
+                        loop.create_task(self.sync_sharepoint_watcher(watcher_id))
+                    else:
+                        loop.create_task(self.scan_all_folders())
+                except RuntimeError:
+                    pass
+            return self.sanitize_watcher_for_api(target)
+        return None
 
     def delete_history_item(self, item_id: str) -> bool:
         history = self.get_history(limit=500)
@@ -233,14 +363,249 @@ class WatcherService:
         log_event("WATCHER", "🔴 Service Listener arrêté.")
 
     async def _listener_loop(self):
-        """Boucle asynchrone continue effectuant un scan ultra-rapide toutes les 2.5 secondes."""
+        """Boucle asynchrone continue effectuant un scan local (2.5s) et planifiant les synchros SharePoint périodiques."""
         while self._is_running:
             try:
                 await self.scan_all_folders()
+                await self._check_scheduled_sharepoint_syncs()
             except Exception as e:
                 log_event("WATCHER", f"⚠️ Erreur lors du cycle de surveillance: {e}", level="WARNING")
             
             await asyncio.sleep(2.5)
+
+    async def _check_scheduled_sharepoint_syncs(self):
+        """Déclenche les synchronisations SharePoint périodiques dont l'intervalle est échu."""
+        watchers = self.get_watchers()
+        now = datetime.datetime.now()
+        for w in watchers:
+            if w.get("source_type") != "sharepoint" or not w.get("enabled", True):
+                continue
+            wid = w.get("id")
+            if not wid or wid in self._sp_syncing_ids:
+                continue
+            sp_cfg = w.get("sharepoint_config") or {}
+            interval_min = max(1, int(sp_cfg.get("sync_interval_minutes") or 15))
+            last_sync_str = w.get("last_sync_at")
+            due = False
+            if not last_sync_str:
+                due = True
+            else:
+                try:
+                    last_dt = datetime.datetime.fromisoformat(last_sync_str)
+                    if (now - last_dt).total_seconds() >= interval_min * 60:
+                        due = True
+                except Exception:
+                    due = True
+            if due:
+                asyncio.create_task(self.sync_sharepoint_watcher(wid))
+
+    def _update_watcher_fields(self, watcher_id: str, updates: Dict[str, Any]):
+        watchers = self.get_watchers()
+        for w in watchers:
+            if w.get("id") == watcher_id:
+                w.update(updates)
+                break
+        self.save_watchers(watchers)
+
+    @staticmethod
+    def _sanitize_relative_path(relative_path: str) -> List[str]:
+        """Nettoie un chemin relatif SharePoint pour éviter toute traversée de répertoire."""
+        parts = []
+        for seg in relative_path.replace("\\", "/").split("/"):
+            seg = seg.strip()
+            if not seg or seg in {".", ".."}:
+                continue
+            # Remplacer les caractères interdits sur Windows
+            safe_seg = "".join("_" if c in '<>:"|?*' else c for c in seg)
+            if safe_seg:
+                parts.append(safe_seg)
+        return parts
+
+    async def sync_sharepoint_watcher(
+        self, watcher_id: str, force_download: bool = False
+    ) -> Dict[str, Any]:
+        """
+        Synchronisation UNIDIRECTIONNELLE EN LECTURE SEULE depuis SharePoint :
+        1. Liste les fichiers distants via Microsoft Graph API (GET uniquement)
+        2. Télécharge uniquement les fichiers nouveaux/modifiés (ou tous si force_download=True)
+        3. Déclenche le scan du watcher pour convertir en .md et indexer dans la collection Albert cible.
+        """
+        watchers = self.get_watchers()
+        watcher = next((w for w in watchers if w.get("id") == watcher_id), None)
+        if not watcher:
+            raise ValueError(f"Watcher #{watcher_id} introuvable")
+        if watcher.get("source_type") != "sharepoint":
+            raise ValueError(f"Le watcher #{watcher_id} n'est pas de type SharePoint.")
+
+        if watcher_id in self._sp_syncing_ids:
+            return {
+                "status": "already_syncing",
+                "watcher_id": watcher_id,
+                "message": "Une synchronisation SharePoint est déjà en cours pour ce répertoire.",
+            }
+
+        self._sp_syncing_ids.add(watcher_id)
+        sp_cfg = watcher.get("sharepoint_config") or {}
+        site_url = sp_cfg.get("site_url", "")
+        drive_name = sp_cfg.get("drive_name", "")
+        remote_folder = sp_cfg.get("remote_folder_path", "")
+        filter_pattern = watcher.get("filter_pattern") or "*"
+        recursive = bool(watcher.get("recursive", True))
+        local_dir = watcher.get("folder_path") or os.path.join(settings.SHAREPOINT_SYNC_DIR, watcher_id)
+        os.makedirs(local_dir, exist_ok=True)
+
+        self._update_watcher_fields(watcher_id, {
+            "last_sync_status": "syncing",
+            "last_sync_error": None,
+        })
+
+        try:
+            creds = sharepoint_client.resolve_credentials(sp_cfg)
+            log_event("SHAREPOINT", f"☁️ [SYNC] Début synchronisation lecture seule '{site_url}' (dossier: '{remote_folder or '/'}') -> '{watcher.get('collection_name')}'...")
+
+            site = await sharepoint_client.resolve_site(creds, site_url)
+            drive = await sharepoint_client.resolve_drive(creds, site["id"], drive_name or None)
+            remote_files = await sharepoint_client.list_files(
+                creds=creds,
+                drive_id=drive["id"],
+                folder_path=remote_folder,
+                recursive=recursive,
+            )
+
+            # Filtrer selon extensions supportées et motif
+            matching_files = []
+            for rf in remote_files:
+                fname = rf.get("name", "")
+                if not fname or fname.startswith("~$") or fname.startswith("."):
+                    continue
+                ext = Path(fname).suffix.lower()
+                if ext not in SUPPORTED_EXTENSIONS:
+                    continue
+                if filter_pattern and filter_pattern != "*":
+                    if not (fnmatch.fnmatch(fname.lower(), filter_pattern.lower()) or (filter_pattern.lower() in fname.lower())):
+                        continue
+                matching_files.append(rf)
+
+            all_state = self._get_sp_sync_state()
+            watcher_state = all_state.get(watcher_id, {})
+            downloaded_count = 0
+            skipped_count = 0
+
+            for rf in matching_files:
+                item_id = rf["id"]
+                rel_parts = self._sanitize_relative_path(rf["relative_path"])
+                if not rel_parts:
+                    continue
+                local_path = os.path.join(local_dir, *rel_parts)
+
+                prev = watcher_state.get(item_id)
+                unchanged = (
+                    not force_download
+                    and prev is not None
+                    and os.path.isfile(local_path)
+                    and prev.get("etag") == rf.get("etag")
+                    and prev.get("size") == rf.get("size")
+                    and prev.get("last_modified_ts") == rf.get("last_modified_ts")
+                )
+                if unchanged:
+                    skipped_count += 1
+                    continue
+
+                log_event("SHAREPOINT", f"⬇️ [TÉLÉCHARGEMENT] '{rf['relative_path']}' ({rf.get('size', 0)} octets)...")
+                await sharepoint_client.download_file(
+                    creds=creds,
+                    drive_id=drive["id"],
+                    item_id=item_id,
+                    destination_path=local_path,
+                    download_url=rf.get("download_url") or None,
+                    mtime_ts=rf.get("last_modified_ts"),
+                )
+                watcher_state[item_id] = {
+                    "name": rf["name"],
+                    "relative_path": rf["relative_path"],
+                    "local_path": local_path,
+                    "etag": rf.get("etag") or "",
+                    "size": rf.get("size") or 0,
+                    "last_modified_ts": rf.get("last_modified_ts"),
+                    "synced_at": datetime.datetime.now().isoformat(),
+                }
+                downloaded_count += 1
+
+            all_state[watcher_id] = watcher_state
+            self._save_sp_sync_state(all_state)
+
+            now_iso = datetime.datetime.now().isoformat()
+            self._update_watcher_fields(watcher_id, {
+                "last_sync_at": now_iso,
+                "last_sync_status": "ok",
+                "last_sync_error": None,
+                "last_sync_downloaded": downloaded_count,
+                "last_sync_remote_count": len(matching_files),
+            })
+
+            # Lancer immédiatement la conversion .md + indexation dans Albert API
+            ingested = await self.scan_all_folders(
+                force_reprocess=force_download,
+                target_watcher_id=watcher_id,
+            )
+
+            log_event(
+                "SHAREPOINT",
+                f"✅ [SYNC TERMINÉE] '{site['name']}' / '{remote_folder or '/'}' : "
+                f"{downloaded_count} téléchargé(s), {skipped_count} inchangé(s), {ingested} mis en indexation."
+            )
+            return {
+                "status": "success",
+                "watcher_id": watcher_id,
+                "site_name": site["name"],
+                "drive_name": drive["name"],
+                "remote_files_count": len(matching_files),
+                "downloaded_count": downloaded_count,
+                "skipped_count": skipped_count,
+                "ingested_count": ingested,
+            }
+        except Exception as e:
+            err_msg = str(e)
+            log_event("SHAREPOINT", f"❌ [SYNC ERREUR] Watcher #{watcher_id} ('{site_url}'): {err_msg}", level="ERROR")
+            self._update_watcher_fields(watcher_id, {
+                "last_sync_at": datetime.datetime.now().isoformat(),
+                "last_sync_status": "error",
+                "last_sync_error": err_msg,
+            })
+            return {
+                "status": "error",
+                "watcher_id": watcher_id,
+                "error": err_msg,
+            }
+        finally:
+            self._sp_syncing_ids.discard(watcher_id)
+
+    async def sync_all_sharepoint_watchers(
+        self,
+        force_download: bool = False,
+        target_watcher_id: Optional[str] = None,
+        target_collection_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Déclenche la synchronisation SharePoint pour tous les watchers SharePoint ciblés."""
+        watchers = self.get_watchers()
+        targets = []
+        for w in watchers:
+            if w.get("source_type") != "sharepoint":
+                continue
+            if target_watcher_id:
+                if w.get("id") == target_watcher_id:
+                    targets.append(w)
+            elif target_collection_id:
+                if str(w.get("collection_id")) == str(target_collection_id) or str(w.get("collection_name")) == str(target_collection_id):
+                    targets.append(w)
+            elif w.get("enabled", True):
+                targets.append(w)
+
+        results = []
+        for w in targets:
+            res = await self.sync_sharepoint_watcher(w["id"], force_download=force_download)
+            results.append(res)
+        return results
 
     async def scan_all_folders(
         self,
@@ -473,6 +838,15 @@ class WatcherService:
                         )
                     ]
 
+                    watcher_source = "auto_watcher"
+                    try:
+                        w_list = self.get_watchers()
+                        w_match = next((w for w in w_list if w.get("id") == history_item.get("watcher_id")), None)
+                        if w_match and w_match.get("source_type") == "sharepoint":
+                            watcher_source = "sharepoint_sync"
+                    except Exception:
+                        pass
+
                     new_doc_entry = {
                         "id": albert_doc_id,
                         "filename": md_filename,
@@ -486,7 +860,7 @@ class WatcherService:
                         "chunk_overlap": 256,
                         "status": "indexed_in_albert",
                         "ingested_at": datetime.datetime.now().isoformat(),
-                        "source": "auto_watcher"
+                        "source": watcher_source
                     }
                     docs.append(new_doc_entry)
                     with open(docs_meta_file, "w", encoding="utf-8") as f:

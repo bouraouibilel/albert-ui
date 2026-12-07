@@ -6,7 +6,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
-from app.api import collections, documents, rag, watchers, auth, stats
+from app.api import collections, documents, rag, watchers, auth, stats, sharepoint
 from app.services.watcher_service import watcher_service
 
 # Import résilient du logger et du consommomètre utilisateur
@@ -81,6 +81,7 @@ app.include_router(collections.router, prefix=settings.API_V1_STR)
 app.include_router(documents.router, prefix=settings.API_V1_STR)
 app.include_router(rag.router, prefix=settings.API_V1_STR)
 app.include_router(watchers.router, prefix=settings.API_V1_STR)
+app.include_router(sharepoint.router, prefix=settings.API_V1_STR)
 app.include_router(stats.router, prefix=settings.API_V1_STR)
 
 TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), "templates", "index.html")

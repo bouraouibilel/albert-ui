@@ -9,15 +9,29 @@ from app.services.watcher_service import watcher_service
 
 router = APIRouter(prefix="/watchers", tags=["watchers"])
 
+class SharePointWatcherConfig(BaseModel):
+    site_url: str = Field(..., description="URL du site SharePoint (ex: https://org.sharepoint.com/sites/MonSite)")
+    drive_name: Optional[str] = Field("", description="Nom de la bibliothèque de documents (optionnel, défaut: Documents)")
+    remote_folder_path: Optional[str] = Field("", description="Chemin du dossier dans la bibliothèque SharePoint")
+    sync_interval_minutes: Optional[int] = Field(15, ge=1, le=1440, description="Intervalle de synchro auto en minutes")
+    tenant_id: Optional[str] = Field("", description="Override Tenant ID (optionnel)")
+    client_id: Optional[str] = Field("", description="Override Client ID (optionnel)")
+    cert_thumbprint: Optional[str] = Field("", description="Override Cert Thumbprint (optionnel)")
+    cert_path: Optional[str] = Field("", description="Override Cert Path (optionnel)")
+    cert_password: Optional[str] = Field(None, description="Override Cert Password (optionnel)")
+
+
 class WatcherCreateRequest(BaseModel):
     collection_id: Optional[str] = Field("", description="ID de la collection Albert cible")
     collection_name: Optional[str] = Field("", description="Nom lisible de la collection")
-    folder_path: Optional[str] = Field("", description="Chemin physique absolu du répertoire à écouter")
-    filter_pattern: Optional[str] = Field("*", description="Filtre sur le nom de fichier (ex: '*PASRAU*.docx', '*.pdf')")
+    source_type: Optional[str] = Field("local", description="Type de source : 'local' ou 'sharepoint'")
+    folder_path: Optional[str] = Field("", description="Chemin physique absolu du répertoire à écouter (optionnel pour SharePoint)")
+    filter_pattern: Optional[str] = Field("*", description="Filtre sur le nom de fichier (ex: '*PASRAU*.docx', '*.pdf', '*.pptx')")
     enabled: Optional[bool] = Field(True, description="Si l'écoute est activée immédiatement")
     is_active: Optional[bool] = Field(True, description="Alias pour enabled")
     recursive: Optional[bool] = Field(False, description="Parcourir récursivement les sous-dossiers")
     watcher_id: Optional[str] = Field(None, description="ID si mise à jour")
+    sharepoint_config: Optional[SharePointWatcherConfig] = Field(None, description="Configuration SharePoint si source_type == 'sharepoint'")
 
 class WatcherUpdateRequest(BaseModel):
     is_active: Optional[bool] = None
@@ -36,7 +50,7 @@ async def list_watchers():
     """
     Récupère la liste des dossiers d'écoute configurés ainsi que les statistiques globales.
     """
-    watchers = watcher_service.get_watchers()
+    watchers = watcher_service.get_watchers_public()
     history = watcher_service.get_history(limit=500)
 
     total_watchers = len(watchers)
@@ -79,7 +93,7 @@ async def get_live_status(
     """
     Endpoint haute performance fournissant l'état complet en temps réel (stats + watchers + historique) en un seul appel.
     """
-    watchers = watcher_service.get_watchers()
+    watchers = watcher_service.get_watchers_public()
     all_history = watcher_service.get_history(limit=500)
 
     total_watchers = len(watchers)
@@ -136,15 +150,19 @@ async def clear_history():
 @router.post("/", response_model=Dict[str, Any])
 async def create_or_update_watcher(payload: WatcherCreateRequest):
     """
-    Configure ou met à jour l'écoute d'un répertoire pour une collection Albert.
+    Configure ou met à jour l'écoute d'un répertoire local ou d'un dossier SharePoint (lecture seule) pour une collection Albert.
     """
+    src_type = (payload.source_type or "local").strip().lower()
     folder_path = (payload.folder_path or "").strip()
-    if not folder_path:
+    if src_type == "local" and not folder_path:
         raise HTTPException(status_code=400, detail="Le chemin du répertoire à surveiller est obligatoire.")
+    if src_type == "sharepoint" and (not payload.sharepoint_config or not payload.sharepoint_config.site_url.strip()):
+        raise HTTPException(status_code=400, detail="L'URL du site SharePoint est obligatoire.")
 
     col_id = payload.collection_id or payload.collection_name or "default"
     col_name = payload.collection_name or payload.collection_id or "default"
     is_enabled = payload.enabled if payload.enabled is not None else (payload.is_active if payload.is_active is not None else True)
+    sp_dict = payload.sharepoint_config.model_dump() if payload.sharepoint_config else None
 
     try:
         watcher = watcher_service.create_or_update_watcher(
@@ -153,12 +171,15 @@ async def create_or_update_watcher(payload: WatcherCreateRequest):
             folder_path=folder_path,
             filter_pattern=payload.filter_pattern or "*",
             enabled=is_enabled,
-            recursive=payload.recursive or False,
-            watcher_id=payload.watcher_id
+            recursive=payload.recursive if payload.recursive is not None else (src_type == "sharepoint"),
+            watcher_id=payload.watcher_id,
+            source_type=src_type,
+            sharepoint_config=sp_dict,
         )
+        label = "Synchronisation SharePoint (lecture seule)" if src_type == "sharepoint" else "Dossier d'écoute"
         return {
             "status": "success",
-            "message": f"Dossier d'écoute pour la collection '{watcher.get('collection_name')}' configuré avec succès",
+            "message": f"{label} pour la collection '{watcher.get('collection_name')}' configuré(e) avec succès",
             "watcher": watcher
         }
     except Exception as e:
@@ -172,9 +193,14 @@ async def scan_folders_now(
     collection_id: Optional[str] = Query(None, description="ID ou nom d'une collection spécifique")
 ):
     """
-    Déclenche manuellement et immédiatement un scan des dossiers d'écoute.
+    Déclenche manuellement et immédiatement un scan des dossiers d'écoute (et synchronise les sources SharePoint).
     Si force=True, régénère (.md) et ré-indexe tous les fichiers même s'ils avaient déjà été traités.
     """
+    sp_results = await watcher_service.sync_all_sharepoint_watchers(
+        force_download=force,
+        target_watcher_id=watcher_id,
+        target_collection_id=collection_id,
+    )
     processed = await watcher_service.scan_all_folders(
         force_reprocess=force,
         target_watcher_id=watcher_id,
@@ -184,7 +210,8 @@ async def scan_folders_now(
     return {
         "status": "success",
         "message": f"{action_label}. {processed} document(s) mis en traitement (conversion .md & indexation Albert API).",
-        "new_documents_count": processed
+        "new_documents_count": processed,
+        "sharepoint_syncs": sp_results,
     }
 
 # ============================================================================
@@ -261,6 +288,24 @@ async def delete_history_item(item_id: str):
         raise HTTPException(status_code=404, detail="Élément d'historique introuvable")
     return {"status": "success", "message": "Élément d'historique supprimé"}
 
+@router.post("/{watcher_id}/sync")
+@router.post("/{watcher_id}/sync/")
+async def sync_single_sharepoint_watcher(
+    watcher_id: str,
+    force: bool = Query(False, description="Forcer le re-téléchargement et la ré-indexation de tous les fichiers SharePoint")
+):
+    """
+    Déclenche immédiatement une synchronisation unidirectionnelle (lecture seule) depuis SharePoint
+    pour télécharger les nouveaux/modifiés et les indexer dans la collection cible.
+    """
+    try:
+        result = await watcher_service.sync_sharepoint_watcher(watcher_id, force_download=force)
+        if result.get("status") == "error":
+            raise HTTPException(status_code=400, detail=result.get("error") or "Erreur de synchronisation SharePoint")
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
 @router.post("/{watcher_id}/rescan")
 @router.post("/{watcher_id}/rescan/")
 async def rescan_single_watcher(
@@ -270,6 +315,19 @@ async def rescan_single_watcher(
     """
     Force la re-conversion (.md) et la ré-indexation de tous les fichiers d'un répertoire surveillé spécifique.
     """
+    watchers = watcher_service.get_watchers()
+    target = next((w for w in watchers if w.get("id") == watcher_id), None)
+    if target and target.get("source_type") == "sharepoint":
+        sp_res = await watcher_service.sync_sharepoint_watcher(watcher_id, force_download=force)
+        if sp_res.get("status") == "error":
+            raise HTTPException(status_code=400, detail=sp_res.get("error"))
+        return {
+            "status": "success",
+            "message": f"Synchronisation SharePoint terminée : {sp_res.get('downloaded_count', 0)} téléchargé(s), {sp_res.get('ingested_count', 0)} mis en indexation.",
+            "new_documents_count": sp_res.get("ingested_count", 0),
+            "sharepoint": sp_res,
+        }
+
     processed = await watcher_service.scan_all_folders(
         force_reprocess=force,
         target_watcher_id=watcher_id

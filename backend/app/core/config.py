@@ -24,7 +24,15 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "storage", "uploads")
     CONVERTED_DIR: str = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "storage", "converted")
     IMAGE_STORAGE_DIR: str = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "storage", "images")
+    SHAREPOINT_SYNC_DIR: str = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "storage", "sharepoint_sync")
     IMAGE_BASE_URL: str = os.getenv("IMAGE_BASE_URL", "/static/images")
+
+    # Configuration SharePoint Online (Entra ID - Authentification par certificat, lecture seule)
+    SHAREPOINT_TENANT_ID: str = os.getenv("SHAREPOINT_TENANT_ID", "")
+    SHAREPOINT_CLIENT_ID: str = os.getenv("SHAREPOINT_CLIENT_ID", "")
+    SHAREPOINT_CERT_THUMBPRINT: str = os.getenv("SHAREPOINT_CERT_THUMBPRINT", "")
+    SHAREPOINT_CERT_PATH: str = os.getenv("SHAREPOINT_CERT_PATH", "")
+    SHAREPOINT_CERT_PASSWORD: str = os.getenv("SHAREPOINT_CERT_PASSWORD", "")
 
     model_config = SettingsConfigDict(
         env_file=env_path if os.path.exists(env_path) else None,
@@ -42,3 +50,4 @@ if not settings.ALBERT_API_KEY or settings.ALBERT_API_KEY == "ALBERT_API_KEY":
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 os.makedirs(settings.CONVERTED_DIR, exist_ok=True)
 os.makedirs(settings.IMAGE_STORAGE_DIR, exist_ok=True)
+os.makedirs(settings.SHAREPOINT_SYNC_DIR, exist_ok=True)
