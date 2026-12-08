@@ -43,6 +43,10 @@ class WatcherUpdateRequest(BaseModel):
     collection_id: Optional[str] = None
     collection_name: Optional[str] = None
 
+
+class BulkHistoryIdsRequest(BaseModel):
+    item_ids: List[str] = Field(default_factory=list, description="Liste des IDs d'historique à traiter en masse")
+
 # ============================================================================
 # 1. ROUTES STATIQUES (DÉCLARÉES EN PREMIER POUR ÉVITER LES CONFLITS DE ROUTAGE)
 # ============================================================================
@@ -305,6 +309,34 @@ async def get_watcher_history_markdown(item_id: str):
         "file_size": stat.st_size,
         "mtime": stat.st_mtime
     }
+
+@router.post("/history/bulk-cancel")
+@router.post("/history/bulk-cancel/")
+async def bulk_cancel_history_items(payload: BulkHistoryIdsRequest):
+    """Annule en masse les analyses/indexations sélectionnées."""
+    if not payload.item_ids:
+        raise HTTPException(status_code=400, detail="Aucun élément sélectionné.")
+    res = watcher_service.bulk_cancel_history_items(payload.item_ids)
+    return {
+        "status": "success",
+        "message": f"{res['cancelled_count']} analyse(s) annulée(s).",
+        **res,
+    }
+
+
+@router.post("/history/bulk-delete")
+@router.post("/history/bulk-delete/")
+async def bulk_delete_history_items(payload: BulkHistoryIdsRequest):
+    """Supprime en masse les entrées d'historique sélectionnées (en annulant celles en cours)."""
+    if not payload.item_ids:
+        raise HTTPException(status_code=400, detail="Aucun élément sélectionné.")
+    res = watcher_service.bulk_delete_history_items(payload.item_ids)
+    return {
+        "status": "success",
+        "message": f"{res['deleted_count']} élément(s) supprimé(s) de l'historique.",
+        **res,
+    }
+
 
 @router.post("/history/{item_id}/cancel")
 @router.post("/history/{item_id}/cancel/")

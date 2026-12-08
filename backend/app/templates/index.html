@@ -1350,6 +1350,27 @@
                     </div>
                 </div>
 
+                <!-- Barre d'actions en masse (Historique d'ingestion) -->
+                <div id="watcher-history-bulk-bar" class="hidden flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 bg-blue-600/20 border border-blue-500/30 rounded-xl text-xs">
+                    <div class="flex items-center gap-2 font-semibold text-blue-300">
+                        <i data-lucide="check-square" class="w-4 h-4 shrink-0"></i>
+                        <span id="watcher-history-selected-count">0 élément sélectionné</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button onclick="bulkCancelSelectedWatcherHistory()" id="btn-bulk-cancel-wh" class="px-3 py-1.5 bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5">
+                            <i data-lucide="octagon-x" class="w-3.5 h-3.5"></i>
+                            <span id="btn-bulk-cancel-wh-label">Annuler la sélection</span>
+                        </button>
+                        <button onclick="bulkDeleteSelectedWatcherHistory()" id="btn-bulk-delete-wh" class="px-3 py-1.5 bg-rose-950/40 hover:bg-rose-900/60 text-rose-400 border border-rose-800/60 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            <span>Supprimer la sélection</span>
+                        </button>
+                        <button onclick="clearWatcherHistorySelection()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition">
+                            Tout désélectionner
+                        </button>
+                    </div>
+                </div>
+
                 <div id="watcher-history-container" class="overflow-x-auto custom-scrollbar">
                     <p class="text-xs text-slate-500 py-8 text-center">Aucun événement d'ingestion enregistré.</p>
                 </div>
@@ -1645,6 +1666,23 @@
                         <option value="50">50 / page</option>
                         <option value="100">100 / page</option>
                     </select>
+                </div>
+            </div>
+
+            <!-- Barre d'actions en masse (Documents de la collection) -->
+            <div id="modal-docs-bulk-bar" class="hidden flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 bg-blue-600/20 border border-blue-500/30 rounded-xl text-xs">
+                <div class="flex items-center gap-2 font-semibold text-blue-300">
+                    <i data-lucide="check-square" class="w-4 h-4 shrink-0"></i>
+                    <span id="modal-docs-selected-count">0 document sélectionné</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="bulkDeleteSelectedDocs()" id="btn-bulk-delete-docs" class="px-3 py-1.5 bg-rose-950/40 hover:bg-rose-900/60 text-rose-400 border border-rose-800/60 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        <span>Supprimer la sélection</span>
+                    </button>
+                    <button onclick="clearDocsModalSelection()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition">
+                        Tout désélectionner
+                    </button>
                 </div>
             </div>
 
@@ -2948,6 +2986,84 @@
             renderDocsModalTable();
         }
 
+        let selectedModalDocsMap = new Map();
+
+        function updateDocsModalBulkBar() {
+            const bar = document.getElementById('modal-docs-bulk-bar');
+            const countEl = document.getElementById('modal-docs-selected-count');
+            const n = selectedModalDocsMap.size;
+            if (bar) bar.classList.toggle('hidden', n === 0);
+            if (countEl) countEl.textContent = `${n} document${n > 1 ? 's' : ''} sélectionné${n > 1 ? 's' : ''}`;
+        }
+
+        function toggleDocModalSelection(docId, docName, checked) {
+            const key = String(docId);
+            if (checked) selectedModalDocsMap.set(key, { id: key, filename: docName || '' });
+            else selectedModalDocsMap.delete(key);
+            updateDocsModalBulkBar();
+            const allCb = document.getElementById('docs-select-all');
+            const rowCbs = document.querySelectorAll('.doc-row-checkbox');
+            if (allCb && rowCbs.length > 0) {
+                allCb.checked = Array.from(rowCbs).every(cb => cb.checked);
+            }
+        }
+
+        function toggleAllDocsModalSelection(checked) {
+            const rowCbs = document.querySelectorAll('.doc-row-checkbox');
+            rowCbs.forEach(cb => {
+                cb.checked = checked;
+                const id = cb.getAttribute('data-doc-id');
+                const name = cb.getAttribute('data-doc-name') || '';
+                if (checked) selectedModalDocsMap.set(id, { id, filename: name });
+                else selectedModalDocsMap.delete(id);
+            });
+            updateDocsModalBulkBar();
+        }
+
+        function clearDocsModalSelection() {
+            selectedModalDocsMap.clear();
+            document.querySelectorAll('.doc-row-checkbox').forEach(cb => { cb.checked = false; });
+            const allCb = document.getElementById('docs-select-all');
+            if (allCb) allCb.checked = false;
+            updateDocsModalBulkBar();
+        }
+
+        async function bulkDeleteSelectedDocs() {
+            const items = Array.from(selectedModalDocsMap.values());
+            if (items.length === 0) return;
+            if (!confirm(`Supprimer définitivement ${items.length} document(s) de la collection "${currentDocsModalCollectionName}" ?\n(Leur historique de scan sera également nettoyé).`)) return;
+
+            const btn = document.getElementById('btn-bulk-delete-docs');
+            const origHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Suppression...';
+                lucide.createIcons();
+            }
+
+            try {
+                const res = await fetch(`${API_BASE}/documents/bulk-delete`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ items })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                selectedModalDocsMap.clear();
+                updateDocsModalBulkBar();
+                await openDocsModal(currentDocsModalCollectionId, currentDocsModalCollectionName);
+                loadCollections();
+            } catch (err) {
+                alert(`Erreur lors de la suppression en masse : ${err.message}`);
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = origHtml;
+                    lucide.createIcons();
+                }
+            }
+        }
+
         function renderDocsModalTable() {
             const container = document.getElementById('modal-docs-container');
             const pagBar = document.getElementById('modal-docs-pagination');
@@ -2976,6 +3092,7 @@
                         </button>
                     </div>
                 ` : '<p class="text-xs text-slate-400 py-10 text-center">Aucun document ne correspond à votre filtre.</p>';
+                updateDocsModalBulkBar();
                 lucide.createIcons();
                 return;
             }
@@ -2985,11 +3102,15 @@
             if (currentDocsModalPage < 1) currentDocsModalPage = 1;
             const start = (currentDocsModalPage - 1) * currentDocsModalPageSize;
             const pageDocs = filtered.slice(start, start + currentDocsModalPageSize);
+            const allPageSelected = pageDocs.length > 0 && pageDocs.every(d => selectedModalDocsMap.has(String(d.id)));
 
             container.innerHTML = `
                 <table class="w-full text-left text-xs">
                     <thead class="bg-slate-950 text-slate-400 uppercase text-[10px] font-semibold">
                         <tr>
+                            <th class="p-3 w-8 text-center">
+                                <input type="checkbox" id="docs-select-all" ${allPageSelected ? 'checked' : ''} onchange="toggleAllDocsModalSelection(this.checked)" class="rounded border-slate-700 cursor-pointer" title="Tout sélectionner sur cette page">
+                            </th>
                             <th class="p-3">ID Document</th>
                             <th class="p-3">Nom du Fichier & Version App</th>
                             <th class="p-3">Chunks</th>
@@ -3001,12 +3122,17 @@
                         ${pageDocs.map(d => {
                             const displayName = d.name || d.filename || '';
                             const safeName = displayName.replace(/'/g, "\\'");
+                            const safeAttrName = displayName.replace(/"/g, '&quot;');
                             const safeColName = (colName || '').replace(/'/g, "\\'");
+                            const isChecked = selectedModalDocsMap.has(String(d.id));
                             const appVerBadge = d.app_version
                                 ? `<span class="px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-300 border border-cyan-800/60 font-mono text-[10px] shrink-0" title="Version applicative">App ${d.app_version}</span>`
                                 : '';
                             return `
                             <tr class="hover:bg-slate-950/40">
+                                <td class="p-3 text-center">
+                                    <input type="checkbox" class="doc-row-checkbox rounded border-slate-700 cursor-pointer" data-doc-id="${d.id}" data-doc-name="${safeAttrName}" ${isChecked ? 'checked' : ''} onchange="toggleDocModalSelection('${d.id}', '${safeName}', this.checked)">
+                                </td>
                                 <td class="p-3 font-mono text-blue-400">${d.id}</td>
                                 <td class="p-3 font-semibold text-white">
                                     <div class="flex items-center gap-2 flex-wrap">
@@ -3053,6 +3179,8 @@
             currentDocsModalCollectionName = colName || colId;
             currentDocsModalPage = 1;
             currentDocsModalSearch = "";
+            selectedModalDocsMap.clear();
+            updateDocsModalBulkBar();
             const searchInput = document.getElementById('modal-docs-search');
             if (searchInput) searchInput.value = "";
             document.getElementById('modal-docs').classList.remove('hidden');
@@ -4106,6 +4234,124 @@
             lucide.createIcons();
         }
 
+        let selectedWatcherHistoryIds = new Set();
+        let lastWatcherHistoryPageItems = [];
+
+        function updateWatcherHistoryBulkBar() {
+            const bar = document.getElementById('watcher-history-bulk-bar');
+            const countEl = document.getElementById('watcher-history-selected-count');
+            const cancelLbl = document.getElementById('btn-bulk-cancel-wh-label');
+            const n = selectedWatcherHistoryIds.size;
+            if (bar) bar.classList.toggle('hidden', n === 0);
+            if (countEl) countEl.textContent = `${n} élément${n > 1 ? 's' : ''} sélectionné${n > 1 ? 's' : ''}`;
+            if (cancelLbl) {
+                const procCount = lastWatcherHistoryPageItems.filter(
+                    h => selectedWatcherHistoryIds.has(String(h.id)) && h.status === 'processing'
+                ).length;
+                cancelLbl.textContent = procCount > 0 ? `Annuler la sélection (${procCount} en cours)` : 'Annuler la sélection';
+            }
+        }
+
+        function toggleWatcherHistorySelection(itemId, checked) {
+            const key = String(itemId);
+            if (checked) selectedWatcherHistoryIds.add(key);
+            else selectedWatcherHistoryIds.delete(key);
+            updateWatcherHistoryBulkBar();
+            const allCb = document.getElementById('wh-select-all');
+            const rowCbs = document.querySelectorAll('.wh-row-checkbox');
+            if (allCb && rowCbs.length > 0) {
+                allCb.checked = Array.from(rowCbs).every(cb => cb.checked);
+            }
+        }
+
+        function toggleAllWatcherHistorySelection(checked) {
+            document.querySelectorAll('.wh-row-checkbox').forEach(cb => {
+                cb.checked = checked;
+                const id = cb.getAttribute('data-wh-id');
+                if (checked) selectedWatcherHistoryIds.add(id);
+                else selectedWatcherHistoryIds.delete(id);
+            });
+            updateWatcherHistoryBulkBar();
+        }
+
+        function clearWatcherHistorySelection() {
+            selectedWatcherHistoryIds.clear();
+            document.querySelectorAll('.wh-row-checkbox').forEach(cb => { cb.checked = false; });
+            const allCb = document.getElementById('wh-select-all');
+            if (allCb) allCb.checked = false;
+            updateWatcherHistoryBulkBar();
+        }
+
+        async function bulkCancelSelectedWatcherHistory() {
+            const itemIds = Array.from(selectedWatcherHistoryIds);
+            if (itemIds.length === 0) return;
+            if (!confirm(`Annuler les analyses en cours parmi les ${itemIds.length} élément(s) sélectionné(s) ?`)) return;
+
+            const btn = document.getElementById('btn-bulk-cancel-wh');
+            const origHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Annulation...';
+                lucide.createIcons();
+            }
+
+            try {
+                const res = await fetch(`${API_BASE}/watchers/history/bulk-cancel`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ item_ids: itemIds })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                selectedWatcherHistoryIds.clear();
+                updateWatcherHistoryBulkBar();
+                await fetchLiveWatcherData(true);
+            } catch (err) {
+                alert(`Erreur lors de l'annulation en masse : ${err.message}`);
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = origHtml;
+                    lucide.createIcons();
+                }
+            }
+        }
+
+        async function bulkDeleteSelectedWatcherHistory() {
+            const itemIds = Array.from(selectedWatcherHistoryIds);
+            if (itemIds.length === 0) return;
+            if (!confirm(`Supprimer ${itemIds.length} élément(s) de l'historique d'ingestion ?\n(Les analyses en cours parmi la sélection seront d'abord annulées).`)) return;
+
+            const btn = document.getElementById('btn-bulk-delete-wh');
+            const origHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Suppression...';
+                lucide.createIcons();
+            }
+
+            try {
+                const res = await fetch(`${API_BASE}/watchers/history/bulk-delete`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ item_ids: itemIds })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                selectedWatcherHistoryIds.clear();
+                updateWatcherHistoryBulkBar();
+                await fetchLiveWatcherData(true);
+            } catch (err) {
+                alert(`Erreur lors de la suppression en masse : ${err.message}`);
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = origHtml;
+                    lucide.createIcons();
+                }
+            }
+        }
+
         async function renderWatcherHistoryTable() {
             const container = document.getElementById('watcher-history-container');
             const pagBar = document.getElementById('watcher-history-pagination');
@@ -4122,6 +4368,7 @@
                 if (!res.ok) return;
                 const payload = await res.json();
                 const history = payload.items || [];
+                lastWatcherHistoryPageItems = history;
                 const total = payload.total || 0;
                 const page = payload.page || 1;
                 const totalPages = payload.total_pages || 1;
@@ -4130,13 +4377,19 @@
                 if (!history || history.length === 0) {
                     container.innerHTML = '<p class="text-xs text-slate-500 py-8 text-center">Aucun événement d\'ingestion enregistré pour ce filtre.</p>';
                     if (pagBar) pagBar.classList.add('hidden');
+                    updateWatcherHistoryBulkBar();
                     return;
                 }
+
+                const allPageChecked = history.length > 0 && history.every(h => selectedWatcherHistoryIds.has(String(h.id)));
 
                 container.innerHTML = `
                     <table class="w-full text-left text-xs">
                         <thead class="bg-slate-950 text-slate-400 uppercase text-[10px] font-semibold">
                             <tr>
+                                <th class="p-3 w-8 text-center">
+                                    <input type="checkbox" id="wh-select-all" ${allPageChecked ? 'checked' : ''} onchange="toggleAllWatcherHistorySelection(this.checked)" class="rounded border-slate-700 cursor-pointer" title="Tout sélectionner sur cette page">
+                                </th>
                                 <th class="p-3">Horodatage</th>
                                 <th class="p-3">Fichier Source & Version App</th>
                                 <th class="p-3">Collection</th>
@@ -4158,11 +4411,15 @@
 
                                 const dt = h.started_at ? new Date(h.started_at).toLocaleTimeString() : '';
                                 const safeFilename = (h.filename || '').replace(/'/g, "\\'");
+                                const isChecked = selectedWatcherHistoryIds.has(String(h.id));
                                 const appVerBadge = h.app_version
                                     ? `<span class="px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-300 border border-cyan-800/60 font-mono text-[10px] shrink-0" title="Version applicative">App ${h.app_version}</span>`
                                     : '';
                                 return `
                                     <tr class="hover:bg-slate-950/40">
+                                        <td class="p-3 text-center">
+                                            <input type="checkbox" class="wh-row-checkbox rounded border-slate-700 cursor-pointer" data-wh-id="${h.id}" ${isChecked ? 'checked' : ''} onchange="toggleWatcherHistorySelection('${h.id}', this.checked)">
+                                        </td>
                                         <td class="p-3 text-slate-400 font-mono text-[11px]">${dt}</td>
                                         <td class="p-3 font-semibold text-white">
                                             <div class="flex items-center gap-2 flex-wrap">
@@ -4205,6 +4462,7 @@
                     pagBar.innerHTML = buildPaginationBarHTML(page, totalPages, total, currentWatcherHistoryPageSize, 'goToWatcherHistoryPage');
                     pagBar.classList.remove('hidden');
                 }
+                updateWatcherHistoryBulkBar();
                 lucide.createIcons();
             } catch (err) {
                 console.error(err);

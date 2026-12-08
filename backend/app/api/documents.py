@@ -54,6 +54,13 @@ class DownloadPackRequest(BaseModel):
     filename: str
     markdown_content: str
 
+class BulkDeleteDocItem(BaseModel):
+    id: str
+    filename: Optional[str] = None
+
+class BulkDeleteDocumentsRequest(BaseModel):
+    items: List[BulkDeleteDocItem]
+
 @router.get("/")
 async def list_documents(collection_id: Optional[str] = Query(None, description="ID de la collection cible")):
     """
@@ -625,6 +632,31 @@ async def download_existing_document_pack(
 
     req = DownloadPackRequest(filename=real_filename, markdown_content=md_content)
     return await download_document_pack(req)
+
+@router.post("/bulk-delete")
+@router.post("/bulk-delete/")
+async def bulk_delete_documents(payload: BulkDeleteDocumentsRequest):
+    """Supprime en masse plusieurs documents d'une collection dans Albert API et nettoie les métadonnées/historiques."""
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Aucun document sélectionné.")
+
+    deleted_ids = []
+    errors = []
+    for item in payload.items:
+        try:
+            await delete_document(document_id=item.id, filename=item.filename)
+            deleted_ids.append(item.id)
+        except Exception as e:
+            errors.append({"id": item.id, "error": str(e)})
+
+    return {
+        "status": "success",
+        "deleted_count": len(deleted_ids),
+        "deleted_ids": deleted_ids,
+        "errors": errors,
+        "message": f"{len(deleted_ids)} document(s) supprimé(s).",
+    }
+
 
 @router.delete("/{document_id}")
 async def delete_document(

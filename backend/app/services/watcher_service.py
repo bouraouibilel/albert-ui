@@ -414,12 +414,88 @@ class WatcherService:
         return None
 
     def delete_history_item(self, item_id: str) -> bool:
-        history = self.get_history(limit=500)
+        history = self.get_history(limit=2000)
         new_history = [h for h in history if h.get("id") != item_id]
         if len(new_history) != len(history):
             self.save_history(new_history)
             return True
         return False
+
+    def bulk_cancel_history_items(self, item_ids: List[str]) -> Dict[str, Any]:
+        """Annule en masse une liste d'analyses/indexations en cours."""
+        target_ids = {str(i).strip() for i in (item_ids or []) if str(i).strip()}
+        if not target_ids:
+            return {"cancelled_count": 0, "skipped_count": 0, "cancelled_ids": []}
+
+        history = self.get_history(limit=2000)
+        cancelled_ids: List[str] = []
+        skipped_count = 0
+        now_iso = datetime.datetime.now().isoformat()
+
+        for h in history:
+            hid = str(h.get("id") or "")
+            if hid not in target_ids:
+                continue
+
+            self._cancelled_task_ids.add(hid)
+            task = self._active_tasks.get(hid)
+            task_running = bool(task and not task.done())
+            if task_running:
+                task.cancel()
+
+            meta = self._active_item_meta.pop(hid, None)
+            if meta and meta.get("file_key") in self._active_file_keys:
+                self._active_file_keys.discard(meta["file_key"])
+            self._active_task_ids.discard(hid)
+
+            if h.get("status") == "processing" or task_running:
+                h.update({
+                    "status": "cancelled",
+                    "progress_step": "Annulé",
+                    "error_message": None,
+                    "completed_at": now_iso,
+                })
+                cancelled_ids.append(hid)
+            else:
+                skipped_count += 1
+
+        if cancelled_ids:
+            self.save_history(history)
+            log_event(
+                "WATCHER",
+                f"🛑 [ANNULATION EN MASSE] {len(cancelled_ids)} analyse(s) annulée(s) sur {len(target_ids)} sélectionnée(s).",
+                level="WARNING",
+            )
+
+        return {
+            "cancelled_count": len(cancelled_ids),
+            "skipped_count": skipped_count,
+            "cancelled_ids": cancelled_ids,
+        }
+
+    def bulk_delete_history_items(self, item_ids: List[str]) -> Dict[str, Any]:
+        """Supprime en masse une liste d'entrées de l'historique (en annulant d'abord celles en cours)."""
+        target_ids = {str(i).strip() for i in (item_ids or []) if str(i).strip()}
+        if not target_ids:
+            return {"deleted_count": 0, "cancelled_count": 0}
+
+        # Annuler proprement toute tâche en cours parmi les éléments sélectionnés
+        cancel_res = self.bulk_cancel_history_items(list(target_ids))
+
+        history = self.get_history(limit=2000)
+        new_history = [h for h in history if str(h.get("id") or "") not in target_ids]
+        deleted_count = len(history) - len(new_history)
+        if deleted_count > 0:
+            self.save_history(new_history)
+            log_event(
+                "WATCHER",
+                f"🗑️ [SUPPRESSION EN MASSE] {deleted_count} entrée(s) retirée(s) de l'historique d'ingestion.",
+            )
+
+        return {
+            "deleted_count": deleted_count,
+            "cancelled_count": cancel_res.get("cancelled_count", 0),
+        }
 
     def clear_history(self):
         """Purge l'intégralité de l'historique d'ingestion automatique."""
