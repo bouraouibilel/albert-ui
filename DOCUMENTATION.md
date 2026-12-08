@@ -78,6 +78,7 @@ Albert/
         ├── images/                    # Images extraites organisées par <collection>/<document>/
         ├── sharepoint_sync/           # Miroir local des fichiers synchronisés depuis SharePoint
         ├── app_settings.json          # Personnalisation UI (nom, sous-titre, logo)
+        ├── models_config.json         # Modèles Albert API choisis (Vision, Embedding, Rerank, Chat)
         ├── sharepoint_config.json     # Configuration globale SharePoint persistée
         ├── sharepoint_sync_state.json # État incrémental de synchronisation SharePoint
         ├── watchers_config.json       # Définition des dossiers d'écoute actifs
@@ -111,6 +112,10 @@ Copiez `backend/.env.example` vers `backend/.env` et adaptez les paramètres :
 | `SECRET_KEY` | `albert_rag_admin_secret_key_2026` | Clé secrète HMAC-SHA256 pour signer les jetons de session (**à modifier en production**) |
 | `ALBERT_API_BASE_URL` | `https://albert.api.etalab.gouv.fr/v1` | URL de base de l'API Albert |
 | `ALBERT_API_KEY` | *(vide)* | Clé d'API Albert (Bearer Token) |
+| `ALBERT_VISION_MODEL` | `mistral-small-3-2-24b-instruct-2506` | Modèle Vision préféré pour l'analyse des schémas/UML (bascule auto si indisponible) |
+| `ALBERT_CHAT_MODEL` | `mistral-small-3-2-24b-instruct-2506` | Modèle Chat préféré pour les synthèses RAG et comparaisons de versions |
+| `ALBERT_EMBEDDING_MODEL` | `embeddings-small` | Modèle d'embedding préféré vérifié avant conversion/indexation |
+| `ALBERT_RERANK_MODEL` | `bge-reranker-v2-m3` | Modèle Cross-Encoder préféré pour le reranking RAG |
 | `IMAGE_BASE_URL` | `/static/images` | Préfixe d'URL inséré dans le Markdown pour les images extraites (ex. `https://rag-admin.domaine.fr/static/images` pour un accès externe depuis Open WebUI) |
 | `SHAREPOINT_API_MODE` | `rest` | Mode SharePoint par défaut : `rest` (API REST native sans flux `graph.microsoft.com`) ou `graph` (Microsoft Graph API) |
 | `SHAREPOINT_TENANT_ID` | *(vide)* | Tenant ID Microsoft Entra ID |
@@ -184,17 +189,24 @@ Permet de piloter les collections Albert API et les documents qu'elles contienne
 
 ### 4.3 Onglet « Studio de Conversion (`.md`) »
 
+Le studio intègre en en-tête une **barre de vérification préalable des modèles** (Vision & Embedding) ainsi qu'une modale de **Configuration & Sélection des Modèles Albert API** :
+- Permet de choisir parmi les modèles exposés par `GET /v1/models` (cache 5 minutes) les modèles préférés pour les 4 capacités : **Vision**, **Embedding**, **Rerank** et **Chat**.
+- La sélection est persistée dans `backend/storage/models_config.json` (`PUT /api/v1/models/config`).
+- **Résolution & bascule automatique (fallback)** : avant chaque conversion et chaque indexation, la disponibilité des modèles est vérifiée ; si un modèle configuré est absent ou renvoie une erreur (`400`, `404`, `422` en Vision), le client bascule automatiquement sur le prochain modèle compatible disponible.
+
 Le studio implémente le pipeline de conversion en deux étapes avant indexation :
 
 1. **Conversion & Enrichissement (`POST /api/v1/documents/convert`)**
+   - **Vérification préalable** : résout les modèles Vision & Embedding actifs et retourne l'état dans `models_check`.
    - **Formats supportés** : `.pdf`, `.docx`, `.doc`, `.pptx`, `.ppt`, `.xlsx`, `.xls`, `.html`, `.htm`, `.txt`, `.md`.
    - **Métadonnées automatiques** : extraction du titre et de la version depuis le nom de fichier, injection d'un **YAML Front-Matter** (`title`, `document_name`, `version`, `converted_at`, `source_format`, `pages`, `tables_detected`, `target_collection`).
    - **Tags contextuels de section** : chaque section est balisée (`[DOC: ... | VERSION: ... | SECTION: ...]`) afin que chaque chunk conserve son contexte documentaire lors de la recherche vectorielle.
    - **Optimisation des tableaux** : formatage Markdown propre accompagné d'une synthèse structurée des entrées pour éviter les pertes d'exhaustivité dans le RAG.
-   - **Extraction d'images & Vision 24B** :
+   - **Extraction d'images & Vision** :
      - Les images extraites sont stockées dans `storage/images/<collection>/<document>/` et servies sous `/static/images/...`.
-     - Chaque image est analysée par le modèle Vision d'Albert API (`mistral-small-3-2-24b-instruct-2506`). Si l'image est un véritable diagramme technique (UML, séquence, classe, état, flowchart d'architecture), elle est automatiquement transcrite en bloc **Mermaid.js** valide et assaini ; les captures d'écran ou éléments non-UML sont ignorés pour éviter le bruit.
+     - Chaque image est analysée par le modèle Vision résolu d'Albert API (par défaut `mistral-small-3-2-24b-instruct-2506`, avec bascule automatique si indisponible). Si l'image est un véritable diagramme technique (UML, séquence, classe, état, flowchart d'architecture), elle est automatiquement transcrite en bloc **Mermaid.js** valide et assaini ; les captures d'écran ou éléments non-UML sont ignorés pour éviter le bruit.
 2. **Édition & Indexation (`POST /api/v1/documents/ingest`)**
+   - Vérification préalable des modèles avant envoi vers Albert API.
    - Éditeur Markdown avec aperçu en temps réel avant envoi.
    - Paramètres de découpage configurables : `chunk_size` (défaut `2048`), `chunk_overlap` (défaut `256`) et `preset_separators` (défaut `"markdown"`).
 
@@ -215,7 +227,11 @@ Service asynchrone démarré automatiquement avec le serveur (jusqu'à **2 conve
 - Deux modes sélectionnables :
   - `rest` *(recommandé par défaut)* : API REST SharePoint native (`https://<org>.sharepoint.com/.../_api/web/...`), ne nécessite aucun flux réseau vers `graph.microsoft.com`.
   - `graph` : Microsoft Graph API (`https://graph.microsoft.com/v1.0/...`).
-- **Configuration globale** réutilisable par tous les watchers (avec possibilité de surcharge par watcher), **test de connexion** et **explorateur de bibliothèques/dossiers** intégrés.
+- **Configuration globale** réutilisable par tous les watchers (avec possibilité de surcharge par watcher, mémorisation de `test_site_url` et affichage de `cert_thumbprint` pour édition ; seul `cert_password` reste masqué côté API), **test de connexion** et **explorateur de bibliothèques/dossiers** intégrés.
+- **Filtrage intelligent par versions & déduplication** :
+  - **Version minimale des répertoires (`min_version_folder`)** : permet de ne scanner que les sous-répertoires dont la version numérique est `>=` au seuil indiqué (ex. `2027.0`, `2027.*`, `>=2027.0`, `2027`), en ignorant les dossiers non versionnés (`archive`, `Globale`, fichiers racine) et en parcourant les dossiers retenus de la version la plus récente à la plus ancienne (compatible modes `rest` et `graph`).
+  - **Nombre max de versions récentes par document (`max_versions_per_doc`)** : par défaut **`3`** (`0` = illimité, max `50`). Analyse les noms de fichiers versionnés (`_V29.3`, `-v1.2.4`, `_2.1_final`, etc.), déduplique les doublons exacts présents dans plusieurs répertoires de version et écarte les anciennes versions au-delà du Top N.
+  - **Anti-rescan inter-répertoires** : maintient une empreinte logique `(nom_normalisé, taille)` des fichiers déjà synchronisés afin d'éviter tout re-téléchargement ou ré-indexation inutile d'un fichier identique présent dans un autre dossier de version.
 - Synchronisation planifiée configurable de `1` à `1440` minutes (`sync_interval_minutes`, défaut `15`), téléchargement incrémental dans `storage/sharepoint_sync/` puis conversion `.md` et indexation automatique.
 
 #### Pilotage & Suivi temps réel
@@ -229,8 +245,8 @@ Console de test pour évaluer la qualité documentaire avant mise à disposition
 
 1. **Recherche initiale** via `POST /v1/search` d'Albert API selon la méthode choisie : `hybrid` (sémantique + lexical BM25, par défaut), `semantic` ou `lexical`, avec filtrage optionnel par `document_id` ou nom de document (`document_name_filter`).
 2. **Complément / Fallback intelligent** sur les chunks distants ou le découpage par sections des fichiers `.md` locaux si peu de candidats remontent.
-3. **Reranking Cross-Encoder** via `POST /v1/rerank` avec le modèle **`bge-reranker-v2-m3`** (retourne le top `N` avec scores de pertinence et métadonnées extraites `[DOC | VERSION | SECTION]`).
-4. **Synthèse IA ancrée** via `mistral-small-3-2-24b-instruct-2506` (température `0.1`) restituant exhaustivement les tableaux/listes et citant les sources.
+3. **Reranking Cross-Encoder** via `POST /v1/rerank` avec le modèle Reranker résolu automatiquement (défaut **`bge-reranker-v2-m3`**) — retourne le top `N` avec scores de pertinence et métadonnées extraites `[DOC | VERSION | SECTION]`.
+4. **Synthèse IA ancrée** via le modèle Chat résolu automatiquement (défaut `mistral-small-3-2-24b-instruct-2506`, température `0.1`) restituant exhaustivement les tableaux/listes et citant les sources.
 
 ### 4.6 Onglet « Statistiques & Journaux »
 
@@ -282,6 +298,8 @@ Préfixe API par défaut : `/api/v1`. La spécification OpenAPI interactive est 
 | `GET` | `/api/health` | État du service, version, disponibilité de la clé Albert API |
 | `GET` | `/api/v1/settings` | Lit le branding de l'application (`app_name`, `app_subtitle`, `app_logo_text`) |
 | `PUT` | `/api/v1/settings` | Met à jour et persiste le branding de l'application |
+| `GET` | `/api/v1/models/check` | Vérifie la disponibilité des modèles Albert API (Vision, Embedding, Rerank, Chat) avec bascule auto (`?refresh=true` optionnel) |
+| `PUT` | `/api/v1/models/config` | Enregistre les modèles préférés dans `models_config.json` et retourne le rapport vérifié |
 | `GET` | `/api/v1/logs` | Retourne les 200 derniers événements du journal serveur |
 
 ### Authentification (`/api/v1/auth`)
@@ -305,7 +323,7 @@ Préfixe API par défaut : `/api/v1`. La spécification OpenAPI interactive est 
 | Méthode | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/documents/` | Liste les documents (filtrable par `?collection_id=...`) |
-| `POST` | `/api/v1/documents/convert` | Convertit un fichier uploadé en Markdown enrichi (Vision + Mermaid + tableaux) |
+| `POST` | `/api/v1/documents/convert` | Convertit un fichier uploadé en Markdown enrichi (vérification préalable des modèles + Vision + Mermaid + tableaux) |
 | `POST` | `/api/v1/documents/ingest` | Indexe un contenu Markdown dans une collection Albert API |
 | `GET` | `/api/v1/documents/{document_id}/markdown` | Récupère le contenu `.md` converti d'un document |
 | `GET` | `/api/v1/documents/{document_id}/chunks` | Récupère les chunks vectorisés d'un document dans Albert API |

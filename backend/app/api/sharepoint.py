@@ -18,6 +18,7 @@ class SharePointGlobalConfigRequest(BaseModel):
     cert_thumbprint: str = Field("", description="Empreinte SHA-1 (thumbprint) du certificat")
     cert_path: str = Field("", description="Chemin absolu sur le serveur vers le certificat (.pem / .pfx / .p12)")
     cert_password: Optional[str] = Field(None, description="Mot de passe du certificat si chiffré (optionnel)")
+    test_site_url: Optional[str] = Field("", description="URL du site SharePoint mémorisée pour les tests (optionnel)")
 
 
 class SharePointTestRequest(BaseModel):

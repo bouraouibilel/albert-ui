@@ -212,7 +212,8 @@ async def convert_document(
             "markdown_content": conversion_result["markdown_content"],
             "pages_count": conversion_result["pages_count"],
             "tables_count": conversion_result["tables_count"],
-            "char_count": conversion_result["char_count"]
+            "char_count": conversion_result["char_count"],
+            "models_check": conversion_result.get("models_check"),
         }
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Erreur de conversion: {str(e)}")
@@ -233,6 +234,9 @@ async def ingest_document_to_albert(payload: IngestRequest):
     chunk_size = payload.chunk_size or 2048
     chunk_overlap = payload.chunk_overlap if payload.chunk_overlap is not None else 256
     preset_separators = payload.preset_separators if payload.preset_separators is not None else "markdown"
+
+    # Vérification préalable des modèles (Embedding & Vision) avant indexation
+    models_check = await albert_client.verify_and_resolve_models(force_refresh=False)
 
     result = await albert_client.upload_document(
         collection_id=payload.collection_id,

@@ -195,6 +195,32 @@ async def get_logs():
     """Endpoint de consultation du journal des événements et des appels LLM en temps réel."""
     return get_recent_logs()
 
+class ModelsConfigPayload(BaseModel):
+    vision: str = Field(default="", max_length=200)
+    embedding: str = Field(default="", max_length=200)
+    rerank: str = Field(default="", max_length=200)
+    chat: str = Field(default="", max_length=200)
+
+
+@app.get(f"{settings.API_V1_STR}/models/check")
+async def check_albert_models(refresh: bool = False):
+    """Vérifie la disponibilité des modèles Albert API (Vision, Embedding, Rerank, Chat) avec bascule auto."""
+    from app.services.albert_client import albert_client
+    return await albert_client.verify_and_resolve_models(force_refresh=refresh)
+
+
+@app.put(f"{settings.API_V1_STR}/models/config")
+async def update_albert_models_config(payload: ModelsConfigPayload):
+    """Enregistre les modèles choisis par l'utilisateur pour les prochaines utilisations."""
+    from app.services.albert_client import albert_client
+    saved = albert_client.save_models_config(payload.model_dump())
+    report = await albert_client.verify_and_resolve_models(force_refresh=True)
+    return {
+        "status": "success",
+        "saved": saved,
+        "report": report,
+    }
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)

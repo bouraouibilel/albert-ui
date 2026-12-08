@@ -899,11 +899,34 @@
 
         <!-- TAB 2: STUDIO CONVERSION MARKDOWN -->
         <section id="tab-converter" class="space-y-6 hidden">
-            <div class="bg-gradient-to-r from-blue-950/40 via-slate-900 to-indigo-950/40 border border-blue-900/40 p-6 rounded-2xl">
-                <h2 class="text-xl font-bold text-white flex items-center gap-2">
-                    <i data-lucide="wand-2" class="w-5 h-5 text-blue-400"></i> Studio de Conversion Préalable vers Markdown (.md)
-                </h2>
-                <p class="text-slate-300 text-sm mt-1">Étape essentielle : Tous les documents (PDF, DOCX, PPTX, XLSX, HTML) sont pré-convertis en Markdown propre pour garantir un découpage (chunking) et une recherche RAG optimale.</p>
+            <div class="bg-gradient-to-r from-blue-950/40 via-slate-900 to-indigo-950/40 border border-blue-900/40 p-6 rounded-2xl space-y-3">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-xl font-bold text-white flex items-center gap-2">
+                            <i data-lucide="wand-2" class="w-5 h-5 text-blue-400"></i> Studio de Conversion Préalable vers Markdown (.md)
+                        </h2>
+                        <p class="text-slate-300 text-sm mt-1">Étape essentielle : Tous les documents (PDF, DOCX, PPTX, XLSX, HTML) sont pré-convertis en Markdown propre pour garantir un découpage (chunking) et une recherche RAG optimale.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-center">
+                        <button onclick="openModelsConfigModal()" id="btn-config-models" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-xl transition inline-flex items-center gap-2 whitespace-nowrap shadow-sm" title="Choisir et enregistrer les modèles Albert API (Vision, Embedding, Rerank, Chat)">
+                            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Choisir les modèles
+                        </button>
+                        <button onclick="checkAlbertModelsUI(true)" id="btn-check-models" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 text-xs font-semibold rounded-xl transition inline-flex items-center gap-2 whitespace-nowrap" title="Vérifier les modèles Vision & Embedding disponibles sur Albert API">
+                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-indigo-400"></i> Vérifier
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Bandeau de statut pré-vol des modèles Vision & Embedding -->
+                <div id="models-preflight-bar" class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/60 text-xs">
+                    <span class="text-slate-400 font-medium">Modèles actifs avant ingestion :</span>
+                    <span id="model-pill-vision" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 font-mono text-[11px]">
+                        <i data-lucide="eye" class="w-3.5 h-3.5 text-indigo-400"></i> Vision : vérification...
+                    </span>
+                    <span id="model-pill-embedding" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 font-mono text-[11px]">
+                        <i data-lucide="database" class="w-3.5 h-3.5 text-emerald-400"></i> Embedding : vérification...
+                    </span>
+                </div>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1712,7 +1735,7 @@
 
             <div>
                 <label class="block text-xs font-medium text-slate-300 mb-1">Cert Thumbprint (Empreinte SHA-1)</label>
-                <input type="password" id="sp-cfg-cert-thumbprint" autocomplete="off" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="ex: A1B2C3D4E5F6... (40 caractères hexadécimaux)">
+                <input type="text" id="sp-cfg-cert-thumbprint" autocomplete="off" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="ex: A1B2C3D4E5F6... (40 caractères hexadécimaux)">
             </div>
 
             <div>
@@ -1842,6 +1865,19 @@
                     <div id="w-sp-browser-list" class="max-h-36 overflow-y-auto custom-scrollbar space-y-1 text-xs"></div>
                 </div>
 
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Version min. des répertoires (ex: 2027.0)</label>
+                        <input type="text" id="w-sp-min-version" class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-mono" placeholder="ex: 2027.0 (vide = tout scanner)">
+                        <p class="text-[10px] text-slate-500 mt-1">Ne scanne que les dossiers de version ≥ seuil (ex: 2027.1, 2027.2…), ignore archive/Globale et fichiers racine.</p>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Versions récentes conservées / document</label>
+                        <input type="number" id="w-sp-max-versions" value="3" min="0" max="50" class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-mono">
+                        <p class="text-[10px] text-slate-500 mt-1">Défaut : 3 dernières versions par document (pour comparatif) ; 0 = illimité. Anti-rescan auto actif.</p>
+                    </div>
+                </div>
+
                 <div class="grid grid-cols-3 gap-3">
                     <div>
                         <label class="block text-xs font-medium text-slate-300 mb-1">Filtre fichiers</label>
@@ -1859,14 +1895,14 @@
                     </div>
                 </div>
 
-                <details class="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                <details id="w-sp-creds-details" class="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
                     <summary class="text-xs font-medium text-slate-300 cursor-pointer select-none">Identifiants Entra ID spécifiques (optionnel — par défaut utilise Config SharePoint)</summary>
                     <div class="mt-3 space-y-2.5">
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <input type="text" id="w-sp-tenant-id" class="w-full bg-slate-900 border border-slate-700 text-white rounded-lg px-3 py-1.5 text-xs font-mono" placeholder="Tenant ID (optionnel)">
                             <input type="text" id="w-sp-client-id" class="w-full bg-slate-900 border border-slate-700 text-white rounded-lg px-3 py-1.5 text-xs font-mono" placeholder="Client ID (optionnel)">
                         </div>
-                        <input type="password" id="w-sp-cert-thumbprint" autocomplete="off" class="w-full bg-slate-900 border border-slate-700 text-white rounded-lg px-3 py-1.5 text-xs font-mono" placeholder="Cert Thumbprint SHA-1 (optionnel)">
+                        <input type="text" id="w-sp-cert-thumbprint" autocomplete="off" class="w-full bg-slate-900 border border-slate-700 text-white rounded-lg px-3 py-1.5 text-xs font-mono" placeholder="Cert Thumbprint SHA-1 (optionnel)">
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <input type="text" id="w-sp-cert-path" class="w-full bg-slate-900 border border-slate-700 text-white rounded-lg px-3 py-1.5 text-xs font-mono" placeholder="Cert Path .pem / .pfx (optionnel)">
                             <input type="password" id="w-sp-cert-password" class="w-full bg-slate-900 border border-slate-700 text-white rounded-lg px-3 py-1.5 text-xs font-mono" placeholder="Mot de passe cert (optionnel)">
@@ -1879,6 +1915,77 @@
             <div class="flex justify-end gap-3 pt-2 border-t border-slate-800">
                 <button onclick="closeCreateWatcherModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white rounded-xl border border-slate-700/60 hover:bg-slate-800 transition">Annuler</button>
                 <button onclick="createWatcherSubmit()" id="btn-create-watcher-submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium rounded-xl">Enregistrer & Démarrer l'Écoute</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Configuration & Sélection des Modèles Albert API -->
+    <div id="modal-models-config" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl w-full max-w-xl space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div>
+                    <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                        <i data-lucide="sliders-horizontal" class="w-5 h-5 text-blue-400"></i> Modèles Albert API
+                    </h3>
+                    <p class="text-xs text-slate-400 mt-0.5">Sélectionnez vos modèles préférés parmi ceux proposés par Albert API et enregistrez-les pour les prochaines conversions et recherches.</p>
+                </div>
+                <button onclick="closeModelsConfigModal()" aria-label="Fermer" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1 flex items-center gap-1.5">
+                        <i data-lucide="eye" class="w-3.5 h-3.5 text-indigo-400"></i> Modèle Vision (Images → Diagrammes Mermaid)
+                    </label>
+                    <select id="model-select-vision" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2.5 text-xs font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                        <option value="">Auto (détection automatique)</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1 flex items-center gap-1.5">
+                        <i data-lucide="database" class="w-3.5 h-3.5 text-emerald-400"></i> Modèle Embedding (Vectorisation RAG)
+                    </label>
+                    <select id="model-select-embedding" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2.5 text-xs font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                        <option value="">Auto (détection automatique)</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1 flex items-center gap-1.5">
+                        <i data-lucide="arrow-down-up" class="w-3.5 h-3.5 text-amber-400"></i> Modèle Reranker (Classement des extraits RAG)
+                    </label>
+                    <select id="model-select-rerank" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2.5 text-xs font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                        <option value="">Auto (détection automatique)</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1 flex items-center gap-1.5">
+                        <i data-lucide="message-square" class="w-3.5 h-3.5 text-blue-400"></i> Modèle Chat / Synthèse IA
+                    </label>
+                    <select id="model-select-chat" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2.5 text-xs font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                        <option value="">Auto (détection automatique)</option>
+                    </select>
+                </div>
+
+                <p class="text-[11px] text-slate-500">Enregistré dans <code class="font-mono">backend/storage/models_config.json</code>. Si un modèle devient indisponible, l'application bascule automatiquement sur un modèle compatible.</p>
+            </div>
+
+            <div id="models-cfg-status" class="hidden rounded-xl p-3 text-xs border"></div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                <button onclick="openModelsConfigModal(true)" id="btn-models-cfg-refresh" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 transition">
+                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Actualiser la liste
+                </button>
+                <div class="flex items-center gap-2">
+                    <button onclick="closeModelsConfigModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white rounded-xl border border-slate-700/60 hover:bg-slate-800 transition">Annuler</button>
+                    <button onclick="saveModelsConfig()" id="btn-models-cfg-save" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-xl transition inline-flex items-center gap-1.5">
+                        <i data-lucide="save" class="w-3.5 h-3.5"></i> Enregistrer
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -2123,6 +2230,7 @@
                 ['modal-docs', closeDocsModal],
                 ['modal-sharepoint-config', closeSharePointConfigModal],
                 ['modal-create-watcher', closeCreateWatcherModal],
+                ['modal-models-config', closeModelsConfigModal],
                 ['modal-app-settings', closeAppSettingsModal],
                 ['modal-collection', closeCreateCollectionModal],
                 ['modal-logs', closeLogsModal]
@@ -2344,6 +2452,10 @@
             
             if (tabId === 'converter' || tabId === 'sandbox' || tabId === 'watchers') {
                 populateCollectionDropdowns();
+            }
+
+            if (tabId === 'converter') {
+                checkAlbertModelsUI(false);
             }
 
             if (tabId === 'watchers') {
@@ -3185,6 +3297,200 @@
             }
         }
 
+        function _renderModelStatusPill(elId, label, iconName, info) {
+            const el = document.getElementById(elId);
+            if (!el || !info) return;
+            const status = info.status || 'unverified';
+            const resolved = info.resolved || 'Aucun';
+            let cls = 'bg-slate-950 border-slate-800 text-slate-300';
+            let tag = '';
+            if (status === 'ok') {
+                cls = 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400';
+                tag = '✓';
+            } else if (status === 'fallback') {
+                cls = 'bg-amber-500/10 border-amber-500/30 text-amber-300';
+                tag = '↻ Bascule auto:';
+            } else if (status === 'unavailable') {
+                cls = 'bg-rose-500/10 border-rose-500/30 text-rose-400';
+                tag = '✕ Indisponible';
+            } else {
+                tag = '•';
+            }
+            el.className = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-[11px] ${cls}`;
+            el.title = info.message || '';
+            el.innerHTML = `<i data-lucide="${iconName}" class="w-3.5 h-3.5 shrink-0"></i> <span>${label} : ${tag} ${status === 'unavailable' ? '' : resolved}</span>`;
+        }
+
+        let lastModelsReport = null;
+
+        async function checkAlbertModelsUI(forceRefresh = false) {
+            const btn = document.getElementById('btn-check-models');
+            const origHtml = btn ? btn.innerHTML : '';
+            if (btn && forceRefresh) {
+                btn.disabled = true;
+                btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Vérification...';
+                lucide.createIcons();
+            }
+            try {
+                const url = forceRefresh ? `${API_BASE}/models/check?refresh=true` : `${API_BASE}/models/check`;
+                const res = await fetch(url, { cache: 'no-store' });
+                if (!res.ok) return null;
+                const report = await res.json();
+                lastModelsReport = report;
+                _renderModelStatusPill('model-pill-vision', 'Vision', 'eye', report.vision);
+                _renderModelStatusPill('model-pill-embedding', 'Embedding', 'database', report.embedding);
+                lucide.createIcons();
+                return report;
+            } catch (e) {
+                console.error("Erreur vérification modèles:", e);
+                return null;
+            } finally {
+                if (btn && forceRefresh) {
+                    btn.disabled = false;
+                    btn.innerHTML = origHtml;
+                    lucide.createIcons();
+                }
+            }
+        }
+
+        function _populateModelSelect(selectId, capInfo, allModels) {
+            const sel = document.getElementById(selectId);
+            if (!sel) return;
+            const recommended = (capInfo && Array.isArray(capInfo.available_models)) ? capInfo.available_models : [];
+            const savedVal = (capInfo && capInfo.saved) ? capInfo.saved : '';
+            const resolvedVal = (capInfo && capInfo.resolved) ? capInfo.resolved : '';
+            const otherModels = (Array.isArray(allModels) ? allModels : [])
+                .map(m => m.id)
+                .filter(id => id && !recommended.includes(id));
+
+            const escapeAttr = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+            let html = `<option value="">Auto (recommandé : ${escapeAttr(resolvedVal || 'détection auto')})</option>`;
+
+            if (recommended.length > 0) {
+                html += `<optgroup label="Modèles recommandés / compatibles">`;
+                recommended.forEach(id => {
+                    const meta = (allModels || []).find(m => m.id === id);
+                    const typeTag = meta && meta.type ? ` [${meta.type}]` : '';
+                    html += `<option value="${escapeAttr(id)}">${escapeAttr(id)}${escapeAttr(typeTag)}</option>`;
+                });
+                html += `</optgroup>`;
+            }
+
+            if (otherModels.length > 0) {
+                html += `<optgroup label="Autres modèles Albert API">`;
+                otherModels.forEach(id => {
+                    const meta = (allModels || []).find(m => m.id === id);
+                    const typeTag = meta && meta.type ? ` [${meta.type}]` : '';
+                    html += `<option value="${escapeAttr(id)}">${escapeAttr(id)}${escapeAttr(typeTag)}</option>`;
+                });
+                html += `</optgroup>`;
+            }
+
+            sel.innerHTML = html;
+
+            // Sélectionner la valeur enregistrée (ou ajouter une option si hors liste)
+            if (savedVal) {
+                const exists = Array.from(sel.options).some(o => o.value === savedVal);
+                if (!exists) {
+                    const opt = document.createElement('option');
+                    opt.value = savedVal;
+                    opt.text = `${savedVal} (enregistré)`;
+                    sel.appendChild(opt);
+                }
+                sel.value = savedVal;
+            } else {
+                sel.value = '';
+            }
+        }
+
+        async function openModelsConfigModal(forceRefresh = false) {
+            document.getElementById('modal-models-config').classList.remove('hidden');
+            const statusBox = document.getElementById('models-cfg-status');
+            if (statusBox) statusBox.classList.add('hidden');
+
+            const refreshBtn = document.getElementById('btn-models-cfg-refresh');
+            const origRefresh = refreshBtn ? refreshBtn.innerHTML : '';
+            if (refreshBtn && forceRefresh) {
+                refreshBtn.disabled = true;
+                refreshBtn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Chargement...';
+                lucide.createIcons();
+            }
+
+            try {
+                const report = await checkAlbertModelsUI(forceRefresh || !lastModelsReport);
+                if (report) {
+                    const allModels = report.all_models || [];
+                    _populateModelSelect('model-select-vision', report.vision, allModels);
+                    _populateModelSelect('model-select-embedding', report.embedding, allModels);
+                    _populateModelSelect('model-select-rerank', report.rerank, allModels);
+                    _populateModelSelect('model-select-chat', report.chat, allModels);
+                    if (!report.api_reachable && statusBox) {
+                        statusBox.className = 'rounded-xl p-3 text-xs border bg-amber-950/40 border-amber-700/50 text-amber-300';
+                        statusBox.textContent = "⚠️ Impossible de récupérer la liste des modèles depuis /v1/models (vérifiez ALBERT_API_KEY ou la connexion réseau).";
+                        statusBox.classList.remove('hidden');
+                    }
+                }
+            } finally {
+                if (refreshBtn && forceRefresh) {
+                    refreshBtn.disabled = false;
+                    refreshBtn.innerHTML = origRefresh;
+                }
+                lucide.createIcons();
+            }
+        }
+
+        function closeModelsConfigModal() {
+            document.getElementById('modal-models-config').classList.add('hidden');
+        }
+
+        async function saveModelsConfig() {
+            const payload = {
+                vision: document.getElementById('model-select-vision').value,
+                embedding: document.getElementById('model-select-embedding').value,
+                rerank: document.getElementById('model-select-rerank').value,
+                chat: document.getElementById('model-select-chat').value,
+            };
+            const btn = document.getElementById('btn-models-cfg-save');
+            const statusBox = document.getElementById('models-cfg-status');
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Enregistrement...';
+            lucide.createIcons();
+
+            try {
+                const res = await fetch(`${API_BASE}/models/config`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+
+                if (data.report) {
+                    lastModelsReport = data.report;
+                    _renderModelStatusPill('model-pill-vision', 'Vision', 'eye', data.report.vision);
+                    _renderModelStatusPill('model-pill-embedding', 'Embedding', 'database', data.report.embedding);
+                }
+                if (statusBox) {
+                    statusBox.className = 'rounded-xl p-3 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
+                    statusBox.textContent = "✅ Modèles enregistrés pour les prochaines utilisations.";
+                    statusBox.classList.remove('hidden');
+                }
+                setTimeout(() => closeModelsConfigModal(), 700);
+            } catch (err) {
+                if (statusBox) {
+                    statusBox.className = 'rounded-xl p-3 text-xs border bg-rose-950/40 border-rose-700/50 text-rose-300';
+                    statusBox.textContent = `❌ Erreur : ${err.message}`;
+                    statusBox.classList.remove('hidden');
+                }
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+                lucide.createIcons();
+            }
+        }
+
         // --- CONVERSION LOGIC ---
         function handleFileSelect(event) {
             const file = event.target.files[0];
@@ -3235,6 +3541,10 @@
                     docMetaEl.innerText = `DOC: ${data.doc_title || currentFile.name} | V: ${data.doc_version || 'N/A'}`;
                 }
                 document.getElementById('conversion-stats').classList.remove('hidden');
+                if (data.models_check) {
+                    _renderModelStatusPill('model-pill-vision', 'Vision', 'eye', data.models_check.vision);
+                    _renderModelStatusPill('model-pill-embedding', 'Embedding', 'database', data.models_check.embedding);
+                }
 
                 document.getElementById('ingest-btn').disabled = false;
                 const dlBtn = document.getElementById('download-pack-btn');
@@ -3575,7 +3885,7 @@
                                     📂 ${sp.drive_name || 'Documents'} / ${sp.remote_folder_path || '(racine)'}
                                 </p>
                                 <div class="flex items-center justify-between gap-2 text-[10px] text-slate-400 pt-0.5 flex-wrap">
-                                    <span>Sync auto: <strong class="text-slate-200">${sp.sync_interval_minutes || 15} min</strong> · Dernière: ${lastSyncTxt}</span>
+                                    <span>Sync auto: <strong class="text-slate-200">${sp.sync_interval_minutes || 15} min</strong> · Dernière: ${lastSyncTxt}${sp.min_version_folder ? ` · <strong class="text-cyan-300">≥ ${sp.min_version_folder}</strong>` : ''}${sp.max_versions_per_doc ? ` · Top ${sp.max_versions_per_doc} ver.` : ''}</span>
                                     ${spStatusPill}
                                 </div>
                                 ${syncStatus === 'error' && w.last_sync_error ? `<p class="text-[10px] text-rose-400 bg-rose-950/30 border border-rose-900/40 rounded-lg px-2 py-1 line-clamp-2" title="${(w.last_sync_error || '').replace(/"/g, '&quot;')}">${w.last_sync_error}</p>` : ''}
@@ -3834,6 +4144,8 @@
             document.getElementById('w-sp-remote-folder').value = '';
             document.getElementById('w-sp-filter').value = '*';
             document.getElementById('w-sp-interval').value = '15';
+            document.getElementById('w-sp-min-version').value = '';
+            document.getElementById('w-sp-max-versions').value = '3';
             document.getElementById('w-sp-recursive').checked = true;
             document.getElementById('w-sp-tenant-id').value = '';
             document.getElementById('w-sp-client-id').value = '';
@@ -3856,7 +4168,17 @@
         }
 
         async function openEditWatcherModal(watcherId) {
-            const w = cachedWatchersList.find(item => item.id === watcherId);
+            let w = cachedWatchersList.find(item => item.id === watcherId);
+            if (!w) {
+                try {
+                    const res = await fetch(`${API_BASE}/watchers`, { cache: 'no-store' });
+                    if (res.ok) {
+                        const data = await res.json();
+                        cachedWatchersList = Array.isArray(data.watchers) ? data.watchers : [];
+                        w = cachedWatchersList.find(item => item.id === watcherId);
+                    }
+                } catch (e) {}
+            }
             if (!w) return alert("Configuration introuvable.");
             editingWatcherId = w.id;
             _resetWatcherModalFields();
@@ -3864,7 +4186,45 @@
             const titleEl = document.getElementById('modal-watcher-title');
             if (titleEl) titleEl.innerHTML = '<i data-lucide="pencil" class="w-5 h-5 text-cyan-400"></i> Modifier la Configuration';
 
+            // Pré-remplir immédiatement TOUS les champs AVANT l'appel réseau populateCollectionDropdowns()
+            const srcType = w.source_type === 'sharepoint' ? 'sharepoint' : 'local';
+            setWatcherModalSource(srcType);
+
+            if (srcType === 'sharepoint') {
+                const sp = w.sharepoint_config || {};
+                document.getElementById('w-sp-api-mode').value = sp.api_mode || '';
+                document.getElementById('w-sp-site-url').value = sp.site_url || '';
+                document.getElementById('w-sp-drive-name').value = sp.drive_name || '';
+                document.getElementById('w-sp-remote-folder').value = sp.remote_folder_path || '';
+                document.getElementById('w-sp-filter').value = w.filter_pattern || '*';
+                document.getElementById('w-sp-interval').value = String(sp.sync_interval_minutes || 15);
+                document.getElementById('w-sp-min-version').value = sp.min_version_folder || '';
+                document.getElementById('w-sp-max-versions').value = String(sp.max_versions_per_doc !== undefined && sp.max_versions_per_doc !== null ? sp.max_versions_per_doc : 3);
+                document.getElementById('w-sp-recursive').checked = w.recursive !== false;
+                document.getElementById('w-sp-tenant-id').value = sp.tenant_id || '';
+                document.getElementById('w-sp-client-id').value = sp.client_id || '';
+                document.getElementById('w-sp-cert-thumbprint').value = sp.cert_thumbprint || (sp.has_cert_thumbprint ? '********' : '');
+                document.getElementById('w-sp-cert-path').value = sp.cert_path || '';
+                document.getElementById('w-sp-cert-password').value = sp.has_cert_password ? '********' : '';
+                document.getElementById('w-sp-local-dir').value = w.folder_path || '';
+
+                // Ouvrir automatiquement la section Identifiants Entra ID si des overrides sont renseignés
+                const credsDetails = document.getElementById('w-sp-creds-details');
+                if (credsDetails) {
+                    const hasOverrides = Boolean(
+                        sp.tenant_id || sp.client_id || sp.cert_thumbprint || sp.has_cert_thumbprint || sp.cert_path || sp.has_cert_password
+                    );
+                    credsDetails.open = hasOverrides;
+                }
+            } else {
+                document.getElementById('w-create-folder-path').value = w.folder_path || '';
+                document.getElementById('w-create-filter').value = w.filter_pattern || '*';
+                document.getElementById('w-create-recursive').checked = Boolean(w.recursive);
+            }
+
             document.getElementById('modal-create-watcher').classList.remove('hidden');
+            lucide.createIcons();
+
             await populateCollectionDropdowns();
 
             const colSel = document.getElementById('w-create-col-select');
@@ -3878,30 +4238,6 @@
                     colSel.appendChild(opt);
                     colSel.value = targetCol;
                 }
-            }
-
-            const srcType = w.source_type === 'sharepoint' ? 'sharepoint' : 'local';
-            setWatcherModalSource(srcType);
-
-            if (srcType === 'sharepoint') {
-                const sp = w.sharepoint_config || {};
-                document.getElementById('w-sp-api-mode').value = sp.api_mode || '';
-                document.getElementById('w-sp-site-url').value = sp.site_url || '';
-                document.getElementById('w-sp-drive-name').value = sp.drive_name || '';
-                document.getElementById('w-sp-remote-folder').value = sp.remote_folder_path || '';
-                document.getElementById('w-sp-filter').value = w.filter_pattern || '*';
-                document.getElementById('w-sp-interval').value = String(sp.sync_interval_minutes || 15);
-                document.getElementById('w-sp-recursive').checked = w.recursive !== false;
-                document.getElementById('w-sp-tenant-id').value = sp.tenant_id || '';
-                document.getElementById('w-sp-client-id').value = sp.client_id || '';
-                document.getElementById('w-sp-cert-thumbprint').value = sp.has_cert_thumbprint ? '********' : '';
-                document.getElementById('w-sp-cert-path').value = sp.cert_path || '';
-                document.getElementById('w-sp-cert-password').value = sp.has_cert_password ? '********' : '';
-                document.getElementById('w-sp-local-dir').value = w.folder_path || '';
-            } else {
-                document.getElementById('w-create-folder-path').value = w.folder_path || '';
-                document.getElementById('w-create-filter').value = w.filter_pattern || '*';
-                document.getElementById('w-create-recursive').checked = Boolean(w.recursive);
             }
             lucide.createIcons();
         }
@@ -4006,7 +4342,7 @@
             const statusBox = document.getElementById('sp-cfg-status');
             statusBox.classList.add('hidden');
             try {
-                const res = await fetch(`${API_BASE}/sharepoint/config`);
+                const res = await fetch(`${API_BASE}/sharepoint/config`, { cache: 'no-store' });
                 if (res.ok) {
                     const cfg = await res.json();
                     const mode = (cfg.api_mode || 'rest').toLowerCase();
@@ -4014,11 +4350,16 @@
                     if (modeEl) modeEl.checked = true;
                     document.getElementById('sp-cfg-tenant-id').value = cfg.tenant_id || '';
                     document.getElementById('sp-cfg-client-id').value = cfg.client_id || '';
-                    document.getElementById('sp-cfg-cert-thumbprint').value = cfg.has_cert_thumbprint ? '********' : '';
+                    document.getElementById('sp-cfg-cert-thumbprint').value = cfg.cert_thumbprint || (cfg.has_cert_thumbprint ? '********' : '');
                     document.getElementById('sp-cfg-cert-path').value = cfg.cert_path || '';
                     document.getElementById('sp-cfg-cert-password').value = cfg.has_cert_password ? '********' : '';
+                    document.getElementById('sp-cfg-test-site-url').value = cfg.test_site_url || '';
+                } else {
+                    _showSpConfigStatus(false, `Impossible de charger la configuration SharePoint (HTTP ${res.status}).`);
                 }
-            } catch (e) {}
+            } catch (e) {
+                _showSpConfigStatus(false, `Erreur lors du chargement de la configuration SharePoint : ${e.message}`);
+            }
             lucide.createIcons();
         }
 
@@ -4081,7 +4422,8 @@
                 client_id: document.getElementById('sp-cfg-client-id').value.trim(),
                 cert_thumbprint: document.getElementById('sp-cfg-cert-thumbprint').value.trim(),
                 cert_path: document.getElementById('sp-cfg-cert-path').value.trim(),
-                cert_password: document.getElementById('sp-cfg-cert-password').value
+                cert_password: document.getElementById('sp-cfg-cert-password').value,
+                test_site_url: document.getElementById('sp-cfg-test-site-url').value.trim()
             };
             try {
                 const res = await fetch(`${API_BASE}/sharepoint/config`, {
@@ -4129,6 +4471,8 @@
                         drive_name: document.getElementById('w-sp-drive-name').value.trim(),
                         remote_folder_path: document.getElementById('w-sp-remote-folder').value.trim(),
                         sync_interval_minutes: parseInt(document.getElementById('w-sp-interval').value || '15', 10) || 15,
+                        min_version_folder: document.getElementById('w-sp-min-version').value.trim(),
+                        max_versions_per_doc: Math.max(0, parseInt(document.getElementById('w-sp-max-versions').value || '3', 10) || 0),
                         tenant_id: document.getElementById('w-sp-tenant-id').value.trim(),
                         client_id: document.getElementById('w-sp-client-id').value.trim(),
                         cert_thumbprint: document.getElementById('w-sp-cert-thumbprint').value.trim(),

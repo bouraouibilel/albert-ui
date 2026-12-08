@@ -276,6 +276,20 @@ class DocumentConverter:
 
         log_event("CONVERTER", f"📄 Début conversion : '{filename}' (Doc: {doc_title}, Version: {doc_version}, Format: {ext})")
 
+        # Vérification préalable des modèles Albert API (Vision & Embedding) avant traitement
+        models_check = None
+        try:
+            models_check = await albert_client.verify_and_resolve_models(force_refresh=False)
+            v_info = models_check.get("vision", {})
+            e_info = models_check.get("embedding", {})
+            log_event(
+                "CONVERTER",
+                f"🔎 Modèles vérifiés — Vision: {v_info.get('resolved') or 'indisponible'} ({v_info.get('status')}) | "
+                f"Embedding: {e_info.get('resolved') or 'indisponible'} ({e_info.get('status')})"
+            )
+        except Exception as err:
+            log_event("CONVERTER", f"⚠️ Vérification préalable des modèles impossible : {err}", level="WARNING")
+
         raw_text = ""
         tables_count = 0
         pages_count = 1
@@ -338,7 +352,8 @@ class DocumentConverter:
             "doc_version": doc_version,
             "pages_count": pages_count,
             "tables_count": tables_count,
-            "char_count": len(final_markdown)
+            "char_count": len(final_markdown),
+            "models_check": models_check,
         }
 
     @staticmethod

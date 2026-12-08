@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import json
 import uuid
@@ -64,12 +65,12 @@ class WatcherService:
 
     @staticmethod
     def sanitize_watcher_for_api(watcher: Dict[str, Any]) -> Dict[str, Any]:
-        """Retourne une copie du watcher sans exposer cert_thumbprint ni cert_password en clair."""
+        """Retourne une copie du watcher sans exposer cert_password en clair."""
         copy = dict(watcher)
         if isinstance(copy.get("sharepoint_config"), dict):
             sp_copy = dict(copy["sharepoint_config"])
             has_pwd = bool(sp_copy.pop("cert_password", ""))
-            has_thumb = bool(sp_copy.pop("cert_thumbprint", ""))
+            has_thumb = bool(sp_copy.get("cert_thumbprint", ""))
             sp_copy["has_cert_password"] = has_pwd
             sp_copy["has_cert_thumbprint"] = has_thumb
             copy["sharepoint_config"] = sp_copy
@@ -185,12 +186,22 @@ class WatcherService:
             raw_mode = (sp_in.get("api_mode") or "").strip().lower()
             cleaned_mode = raw_mode if raw_mode in {"rest", "graph"} else ""
 
+            raw_max_ver = sp_in.get("max_versions_per_doc")
+            try:
+                max_versions_per_doc = int(raw_max_ver) if raw_max_ver is not None and str(raw_max_ver).strip() != "" else 3
+            except (ValueError, TypeError):
+                max_versions_per_doc = 3
+            if max_versions_per_doc < 0:
+                max_versions_per_doc = 0
+
             cleaned_sp_cfg = {
                 "api_mode": cleaned_mode,
                 "site_url": site_url,
                 "drive_name": (sp_in.get("drive_name") or "").strip(),
                 "remote_folder_path": (sp_in.get("remote_folder_path") or "").strip().strip("/"),
                 "sync_interval_minutes": sync_interval,
+                "min_version_folder": (sp_in.get("min_version_folder") or "").strip(),
+                "max_versions_per_doc": max_versions_per_doc,
                 "tenant_id": (sp_in.get("tenant_id") or "").strip(),
                 "client_id": (sp_in.get("client_id") or "").strip(),
                 "cert_thumbprint": effective_thumb,
@@ -434,6 +445,104 @@ class WatcherService:
                 parts.append(safe_seg)
         return parts
 
+    @staticmethod
+    def parse_versioned_filename(filename: str) -> Tuple[str, Tuple[int, ...], str]:
+        """
+        Décompose un nom de fichier versionné en fin de nom en (base_normalisée, tuple_version, extension).
+        Exemples :
+          'SFD_PROJ1_V29.3.docx'         -> ('sfd_proj1', (29, 3), '.docx')
+          'DAG_PROJ1-v1.2.4.pdf'         -> ('dag_proj1', (1, 2, 4), '.pdf')
+          'DCT_PROJ1_2.1_final.docx'     -> ('dct_proj1', (2, 1), '.docx')
+          'Checklist_v3.xlsx'            -> ('checklist', (3,), '.xlsx')
+          'Note_Architecture.docx'       -> ('note_architecture', (), '.docx')
+        """
+        p = Path(filename or "")
+        ext = p.suffix.lower()
+        stem = p.stem.strip()
+
+        # Retirer d'éventuels suffixes qualitatifs finaux (_final, _def, _valide, _signed)
+        cleaned_stem = re.sub(r"[\s._-]+(?:final|def|definitif|valide|valid[eé]|signed|sign[eé])$", "", stem, flags=re.IGNORECASE)
+
+        # Chercher un suffixe de version en fin de nom :
+        # 1) Avec préfixe v/V/ver/version (ex: _V29.3, -v1.2.4, _v3)
+        m = re.search(r"[\s._-]+(?:v|ver|version)[\s._-]?(\d+(?:[._]\d+)*)$", cleaned_stem, flags=re.IGNORECASE)
+        if not m:
+            # 2) Sans préfixe v mais numéro multi-segments en fin de nom (ex: _1.2, -29.3.1)
+            m = re.search(r"[\s._-]+(\d+(?:\.\d+)+)$", cleaned_stem)
+
+        if m:
+            base = cleaned_stem[:m.start()].strip(" _-.")
+            ver_parts = tuple(int(x) for x in re.split(r"[._]", m.group(1)) if x.isdigit())
+        else:
+            base = cleaned_stem.strip(" _-.")
+            ver_parts = ()
+
+        norm_base = re.sub(r"[\s_-]+", "_", (base or stem).lower()).strip("_")
+        return norm_base, ver_parts, ext
+
+    @classmethod
+    def filter_latest_document_versions(
+        cls,
+        files: List[Dict[str, Any]],
+        max_versions_per_doc: int = 3,
+    ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+        """
+        1. Déduplique les fichiers portant exactement le même nom (insensible à la casse) présents dans
+           plusieurs répertoires de version (ex: 2027.1 et 2027.2) en ne gardant que le plus récent.
+        2. Regroupe par famille de document (nom de base + extension) et conserve uniquement les
+           `max_versions_per_doc` versions les plus récentes (ex: 3 dernières versions pour comparatif).
+           Si `max_versions_per_doc == 0`, toutes les versions distinctes sont conservées.
+        """
+        def _pad(t: Tuple[int, ...], width: int = 6) -> Tuple[int, ...]:
+            return t + (0,) * max(0, width - len(t))
+
+        def _sort_key(rf: Dict[str, Any]):
+            _, f_ver, _ = cls.parse_versioned_filename(rf.get("name", ""))
+            vf_tuple = tuple(int(x) for x in (rf.get("version_folder_tuple") or []))
+            lm_ts = int(rf.get("last_modified_ts") or 0)
+            return (_pad(f_ver), _pad(vf_tuple), lm_ts)
+
+        # Étape 1 : déduplication exacte par nom de fichier normalisé (même version recopiée dans 2027.1 et 2027.2)
+        by_exact_name: Dict[str, Dict[str, Any]] = {}
+        exact_dups_removed = 0
+        for rf in files:
+            key = (rf.get("name") or "").strip().lower()
+            if not key:
+                continue
+            if key not in by_exact_name:
+                by_exact_name[key] = rf
+            else:
+                exact_dups_removed += 1
+                if _sort_key(rf) > _sort_key(by_exact_name[key]):
+                    by_exact_name[key] = rf
+
+        deduped = list(by_exact_name.values())
+
+        # Étape 2 : regrouper par (nom_de_base, ext) et garder les N dernières versions distinctes
+        if max_versions_per_doc and max_versions_per_doc > 0:
+            groups: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+            for rf in deduped:
+                base, _, ext = cls.parse_versioned_filename(rf.get("name", ""))
+                groups.setdefault((base, ext), []).append(rf)
+
+            kept: List[Dict[str, Any]] = []
+            older_versions_removed = 0
+            for _, group in groups.items():
+                group.sort(key=_sort_key, reverse=True)
+                kept.extend(group[:max_versions_per_doc])
+                if len(group) > max_versions_per_doc:
+                    older_versions_removed += len(group) - max_versions_per_doc
+        else:
+            kept = deduped
+            older_versions_removed = 0
+
+        # Trier le résultat final par version de dossier / fichier décroissante
+        kept.sort(key=_sort_key, reverse=True)
+        return kept, {
+            "exact_dups_removed": exact_dups_removed,
+            "older_versions_removed": older_versions_removed,
+        }
+
     async def sync_sharepoint_watcher(
         self, watcher_id: str, force_download: bool = False
     ) -> Dict[str, Any]:
@@ -481,12 +590,23 @@ class WatcherService:
             drive = await sharepoint_client.resolve_drive(creds, site["id"], drive_name or None)
             site_base_url = site.get("site_base_url") or site.get("web_url")
             log_event("SHAREPOINT", f"📂 [SYNC/{api_mode}] Site '{site['name']}' / Bibliothèque '{drive['name']}' résolus. Parcours de '{remote_folder or '/'}'...")
+            min_version_folder = (sp_cfg.get("min_version_folder") or "").strip()
+            max_versions_per_doc = sp_cfg.get("max_versions_per_doc")
+            if max_versions_per_doc is None:
+                max_versions_per_doc = 3
+            else:
+                try:
+                    max_versions_per_doc = int(max_versions_per_doc)
+                except (ValueError, TypeError):
+                    max_versions_per_doc = 3
+
             remote_files = await sharepoint_client.list_files(
                 creds=creds,
                 drive_id=drive["id"],
                 folder_path=remote_folder,
                 recursive=recursive,
                 site_base_url=site_base_url,
+                min_version_folder=min_version_folder or None,
             )
 
             # Filtrer selon extensions supportées et motif
@@ -503,10 +623,36 @@ class WatcherService:
                         continue
                 matching_files.append(rf)
 
+            # Dédupliquer inter-répertoires et garder au maximum les N dernières versions de chaque document
+            matching_files, filter_stats = self.filter_latest_document_versions(
+                matching_files,
+                max_versions_per_doc=max_versions_per_doc,
+            )
+            if filter_stats["exact_dups_removed"] or filter_stats["older_versions_removed"]:
+                log_event(
+                    "SHAREPOINT",
+                    f"🧹 [FILTRE VERSIONS] {len(matching_files)} fichier(s) retenu(s) "
+                    f"(doublons inter-répertoires ignorés: {filter_stats['exact_dups_removed']}, "
+                    f"anciennes versions > Top {max_versions_per_doc} écartées: {filter_stats['older_versions_removed']})"
+                )
+
             all_state = self._get_sp_sync_state()
             watcher_state = all_state.get(watcher_id, {})
+
+            # Index logique (nom_normalisé, taille) des fichiers déjà synchronisés / indexés (anti-rescan inter-répertoires)
+            synced_fingerprints: Dict[Tuple[str, int], Dict[str, Any]] = {}
+            for st_item in watcher_state.values():
+                if not isinstance(st_item, dict):
+                    continue
+                st_name = (st_item.get("name") or "").strip().lower()
+                st_size = int(st_item.get("size") or 0)
+                st_local = st_item.get("local_path") or ""
+                if st_name and st_local and os.path.isfile(st_local):
+                    synced_fingerprints[(st_name, st_size)] = st_item
+
             downloaded_count = 0
             skipped_count = 0
+            dedup_skipped_count = 0
 
             for rf in matching_files:
                 item_id = rf["id"]
@@ -528,6 +674,13 @@ class WatcherService:
                     skipped_count += 1
                     continue
 
+                # Anti-rescan inter-répertoires : même nom de fichier versionné + même taille déjà scanné
+                logical_fp = ((rf.get("name") or "").strip().lower(), int(rf.get("size") or 0))
+                if not force_download and logical_fp in synced_fingerprints:
+                    dedup_skipped_count += 1
+                    skipped_count += 1
+                    continue
+
                 log_event("SHAREPOINT", f"⬇️ [TÉLÉCHARGEMENT] '{rf['relative_path']}' ({rf.get('size', 0)} octets)...")
                 await sharepoint_client.download_file(
                     creds=creds,
@@ -539,7 +692,7 @@ class WatcherService:
                     site_base_url=site_base_url,
                     server_relative_url=rf.get("server_relative_url"),
                 )
-                watcher_state[item_id] = {
+                entry = {
                     "name": rf["name"],
                     "relative_path": rf["relative_path"],
                     "local_path": local_path,
@@ -548,6 +701,8 @@ class WatcherService:
                     "last_modified_ts": rf.get("last_modified_ts"),
                     "synced_at": datetime.datetime.now().isoformat(),
                 }
+                watcher_state[item_id] = entry
+                synced_fingerprints[logical_fp] = entry
                 downloaded_count += 1
 
             all_state[watcher_id] = watcher_state

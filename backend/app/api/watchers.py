@@ -15,6 +15,8 @@ class SharePointWatcherConfig(BaseModel):
     drive_name: Optional[str] = Field("", description="Nom de la bibliothèque de documents (optionnel, défaut: Documents)")
     remote_folder_path: Optional[str] = Field("", description="Chemin du dossier dans la bibliothèque SharePoint")
     sync_interval_minutes: Optional[int] = Field(15, ge=1, le=1440, description="Intervalle de synchro auto en minutes")
+    min_version_folder: Optional[str] = Field("", description="Version minimale des répertoires à scanner (ex: 2027.0 ou 2027.* ; vide = tout)")
+    max_versions_per_doc: Optional[int] = Field(3, ge=0, le=50, description="Nombre max de versions récentes à conserver par document (0 = illimité, défaut: 3)")
     tenant_id: Optional[str] = Field("", description="Override Tenant ID (optionnel)")
     client_id: Optional[str] = Field("", description="Override Client ID (optionnel)")
     cert_thumbprint: Optional[str] = Field("", description="Override Cert Thumbprint (optionnel)")

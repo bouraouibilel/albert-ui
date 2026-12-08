@@ -79,6 +79,7 @@ class SharePointClient:
         """Persiste la configuration globale SharePoint (sans écraser les secrets masqués)."""
         os.makedirs(settings.STORAGE_DIR, exist_ok=True)
         existing = self.get_saved_global_config()
+        effective = self.get_effective_global_config()
 
         new_cfg = {
             "api_mode": self.normalize_api_mode(
@@ -86,9 +87,10 @@ class SharePointClient:
             ),
             "tenant_id": (config.get("tenant_id") or "").strip(),
             "client_id": (config.get("client_id") or "").strip(),
-            "cert_thumbprint": existing.get("cert_thumbprint", ""),
+            "cert_thumbprint": effective.get("cert_thumbprint", ""),
             "cert_path": (config.get("cert_path") or "").strip(),
-            "cert_password": existing.get("cert_password", ""),
+            "cert_password": effective.get("cert_password", ""),
+            "test_site_url": (config.get("test_site_url") if "test_site_url" in config else existing.get("test_site_url", "") or "").strip(),
         }
 
         if "cert_thumbprint" in config and config["cert_thumbprint"] is not None:
@@ -120,10 +122,11 @@ class SharePointClient:
             ),
             "cert_path": (saved.get("cert_path") or settings.SHAREPOINT_CERT_PATH or "").strip(),
             "cert_password": saved.get("cert_password") or settings.SHAREPOINT_CERT_PASSWORD or "",
+            "test_site_url": (saved.get("test_site_url") or "").strip(),
         }
 
     def get_public_global_config(self) -> Dict[str, Any]:
-        """Retourne la configuration globale sans exposer l'empreinte ni le mot de passe en clair."""
+        """Retourne la configuration globale pour l'édition sans exposer le mot de passe en clair."""
         eff = self.get_effective_global_config()
         cert_exists = bool(eff["cert_path"] and os.path.isfile(eff["cert_path"]))
         configured = bool(eff["tenant_id"] and eff["client_id"] and eff["cert_path"])
@@ -131,9 +134,11 @@ class SharePointClient:
             "api_mode": eff["api_mode"],
             "tenant_id": eff["tenant_id"],
             "client_id": eff["client_id"],
+            "cert_thumbprint": eff["cert_thumbprint"],
             "has_cert_thumbprint": bool(eff["cert_thumbprint"]),
             "cert_path": eff["cert_path"],
             "has_cert_password": bool(eff["cert_password"]),
+            "test_site_url": eff["test_site_url"],
             "cert_file_exists": cert_exists,
             "configured": configured,
         }
@@ -755,6 +760,55 @@ class SharePointClient:
             "files": sorted(files, key=lambda x: x["name"].lower()),
         }
 
+    @staticmethod
+    def parse_version_folder(name: str) -> Optional[Tuple[int, ...]]:
+        """
+        Extrait un tuple numérique comparable depuis un nom de répertoire de version.
+        Exemples :
+          '2027.1'   -> (2027, 1)
+          '2027.10'  -> (2027, 10)
+          '2026.x'   -> (2026, 0)
+          'v2027.2'  -> (2027, 2)
+          'archive'  -> None
+          'Globale'  -> None
+          '01 - DAG' -> None
+        """
+        if not name:
+            return None
+        clean = name.strip()
+        # Accepte un préfixe optionnel 'v' / 'V', suivi d'une année ou majeur.mineur (.x autorisé)
+        m = re.match(r"^[vV]?(\d{2,4})(?:[._-](\d+|[xX*]))(?:[._-](\d+|[xX*]))?$", clean)
+        if not m:
+            # Cas d'une année seule ex: '2027'
+            m_year = re.match(r"^[vV]?(\d{4})$", clean)
+            if m_year:
+                return (int(m_year.group(1)), 0)
+            return None
+        parts: List[int] = [int(m.group(1))]
+        for grp in (m.group(2), m.group(3)):
+            if grp is None:
+                continue
+            parts.append(0 if grp.lower() in {"x", "*"} else int(grp))
+        return tuple(parts)
+
+    @classmethod
+    def parse_min_version_threshold(cls, spec: Optional[str]) -> Optional[Tuple[int, ...]]:
+        """Parse une contrainte utilisateur comme '2027.0', '2027.*', '>=2027.0', '2027'."""
+        if not spec:
+            return None
+        cleaned = re.sub(r"^[><=\s]+", "", str(spec).strip())
+        if not cleaned:
+            return None
+        return cls.parse_version_folder(cleaned)
+
+    @staticmethod
+    def compare_version_tuples(a: Tuple[int, ...], b: Tuple[int, ...]) -> int:
+        """Compare deux tuples de version en complétant par des zéros à droite."""
+        max_len = max(len(a), len(b))
+        pa = a + (0,) * (max_len - len(a))
+        pb = b + (0,) * (max_len - len(b))
+        return (pa > pb) - (pa < pb)
+
     async def list_files(
         self,
         creds: Dict[str, str],
@@ -762,13 +816,18 @@ class SharePointClient:
         folder_path: str = "",
         recursive: bool = True,
         site_base_url: Optional[str] = None,
+        min_version_folder: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
-        Liste tous les fichiers d'un répertoire SharePoint (lecture seule, avec récursion optionnelle).
+        Liste les fichiers d'un répertoire SharePoint (lecture seule, avec récursion optionnelle).
+        Si `min_version_folder` est renseigné (ex: '2027.0' ou '2027.*'), seuls les sous-dossiers
+        de premier niveau correspondant à une version >= seuil sont parcourus (les fichiers racine,
+        anciens répertoires de version et dossiers non-versionnés comme 'archive'/'Globale' sont ignorés).
         """
         results: List[Dict[str, Any]] = []
         base_folder = unquote((folder_path or "").strip()).strip("/")
         mode = self.normalize_api_mode(creds.get("api_mode"))
+        min_ver = self.parse_min_version_threshold(min_version_folder)
 
         if mode == "rest":
             if not site_base_url:
@@ -776,90 +835,160 @@ class SharePointClient:
             hostname = urlparse(site_base_url).netloc
             start_rel = self._build_rest_folder_url(drive_id, base_folder)
 
-            async def _walk_rest(current_server_rel: str, rel_prefix: str):
+            async def _walk_rest(
+                current_server_rel: str,
+                rel_prefix: str,
+                depth: int = 0,
+                version_folder: str = "",
+                version_folder_tuple: Tuple[int, ...] = (),
+            ):
                 enc = self._encode_sp_decoded_url(current_server_rel)
-                files_data = await self._rest_get(
-                    creds,
-                    site_base_url,
-                    f"/_api/web/GetFolderByServerRelativePath(decodedurl='{enc}')/Files",
-                    params={"$select": "Name,ServerRelativeUrl,Length,TimeLastModified,ETag,UniqueId"},
-                )
-                for f in self._rest_items(files_data):
-                    name = f.get("Name") or ""
-                    if not name:
-                        continue
-                    item_rel = f"{rel_prefix}/{name}" if rel_prefix else name
-                    lm = f.get("TimeLastModified")
-                    srv_rel = f.get("ServerRelativeUrl") or f"{current_server_rel.rstrip('/')}/{name}"
-                    results.append({
-                        "id": f.get("UniqueId") or srv_rel,
-                        "name": name,
-                        "relative_path": item_rel,
-                        "server_relative_url": srv_rel,
-                        "size": int(f.get("Length") or 0),
-                        "last_modified": lm,
-                        "last_modified_ts": self._parse_iso_timestamp(lm),
-                        "etag": f.get("ETag") or "",
-                        "ctag": "",
-                        "web_url": f"https://{hostname}{srv_rel}",
-                        "download_url": "",
-                    })
+                # Si filtrage par version de répertoire actif, on ignore les fichiers en vrac à la racine (depth == 0)
+                if not (min_ver is not None and depth == 0):
+                    files_data = await self._rest_get(
+                        creds,
+                        site_base_url,
+                        f"/_api/web/GetFolderByServerRelativePath(decodedurl='{enc}')/Files",
+                        params={"$select": "Name,ServerRelativeUrl,Length,TimeLastModified,ETag,UniqueId"},
+                    )
+                    for f in self._rest_items(files_data):
+                        name = f.get("Name") or ""
+                        if not name:
+                            continue
+                        item_rel = f"{rel_prefix}/{name}" if rel_prefix else name
+                        lm = f.get("TimeLastModified")
+                        srv_rel = f.get("ServerRelativeUrl") or f"{current_server_rel.rstrip('/')}/{name}"
+                        results.append({
+                            "id": f.get("UniqueId") or srv_rel,
+                            "name": name,
+                            "relative_path": item_rel,
+                            "server_relative_url": srv_rel,
+                            "size": int(f.get("Length") or 0),
+                            "last_modified": lm,
+                            "last_modified_ts": self._parse_iso_timestamp(lm),
+                            "etag": f.get("ETag") or "",
+                            "ctag": "",
+                            "web_url": f"https://{hostname}{srv_rel}",
+                            "download_url": "",
+                            "version_folder": version_folder,
+                            "version_folder_tuple": list(version_folder_tuple),
+                        })
 
-                if recursive:
+                if recursive or (min_ver is not None and depth == 0):
                     folders_data = await self._rest_get(
                         creds,
                         site_base_url,
                         f"/_api/web/GetFolderByServerRelativePath(decodedurl='{enc}')/Folders",
                         params={"$select": "Name,ServerRelativeUrl"},
                     )
-                    for sub in self._rest_items(folders_data):
-                        sub_name = sub.get("Name") or ""
-                        if not sub_name or sub_name.lower() == "forms":
-                            continue
-                        sub_srv_rel = sub.get("ServerRelativeUrl") or f"{current_server_rel.rstrip('/')}/{sub_name}"
-                        sub_prefix = f"{rel_prefix}/{sub_name}" if rel_prefix else sub_name
-                        await _walk_rest(sub_srv_rel, sub_prefix)
+                    raw_subs = [
+                        sub for sub in self._rest_items(folders_data)
+                        if (sub.get("Name") or "") and (sub.get("Name") or "").lower() != "forms"
+                    ]
 
-            await _walk_rest(start_rel, "")
+                    if min_ver is not None and depth == 0:
+                        kept_subs = []
+                        skipped_names = []
+                        for sub in raw_subs:
+                            sub_name = sub.get("Name") or ""
+                            v_tuple = self.parse_version_folder(sub_name)
+                            if v_tuple is not None and self.compare_version_tuples(v_tuple, min_ver) >= 0:
+                                kept_subs.append((v_tuple, sub))
+                            else:
+                                skipped_names.append(sub_name)
+                        # Parcourir de la version la plus récente vers la plus ancienne
+                        kept_subs.sort(key=lambda x: x[0], reverse=True)
+                        log_event(
+                            "SHAREPOINT",
+                            f"🔎 [FILTRE VERSION >= {min_version_folder}] Répertoires retenus : "
+                            f"{[s.get('Name') for _, s in kept_subs]} | Ignorés : {skipped_names}"
+                        )
+                        for v_tuple, sub in kept_subs:
+                            sub_name = sub.get("Name") or ""
+                            sub_srv_rel = sub.get("ServerRelativeUrl") or f"{current_server_rel.rstrip('/')}/{sub_name}"
+                            await _walk_rest(sub_srv_rel, sub_name, depth + 1, sub_name, v_tuple)
+                    else:
+                        for sub in raw_subs:
+                            sub_name = sub.get("Name") or ""
+                            sub_srv_rel = sub.get("ServerRelativeUrl") or f"{current_server_rel.rstrip('/')}/{sub_name}"
+                            sub_prefix = f"{rel_prefix}/{sub_name}" if rel_prefix else sub_name
+                            await _walk_rest(sub_srv_rel, sub_prefix, depth + 1, version_folder, version_folder_tuple)
+
+            await _walk_rest(start_rel, "", 0, "", ())
             return results
 
         # Mode Graph
-        async def _walk_graph(current_folder: str, rel_prefix: str):
+        async def _walk_graph(
+            current_folder: str,
+            rel_prefix: str,
+            depth: int = 0,
+            version_folder: str = "",
+            version_folder_tuple: Tuple[int, ...] = (),
+        ):
             if current_folder:
                 encoded = quote(current_folder, safe="/")
                 next_url: Optional[str] = f"/drives/{drive_id}/root:/{encoded}:/children"
             else:
                 next_url = f"/drives/{drive_id}/root/children"
 
+            all_items: List[Dict[str, Any]] = []
             while next_url:
                 data = await self._graph_get(creds, next_url)
-                for item in data.get("value", []):
-                    name = item.get("name", "")
-                    if not name:
-                        continue
-                    item_rel = f"{rel_prefix}/{name}" if rel_prefix else name
-
-                    if "folder" in item:
-                        if recursive:
-                            sub_remote = f"{current_folder}/{name}" if current_folder else name
-                            await _walk_graph(sub_remote, item_rel)
-                    elif "file" in item:
-                        lm = item.get("lastModifiedDateTime")
-                        results.append({
-                            "id": item.get("id"),
-                            "name": name,
-                            "relative_path": item_rel,
-                            "size": int(item.get("size") or 0),
-                            "last_modified": lm,
-                            "last_modified_ts": self._parse_iso_timestamp(lm),
-                            "etag": item.get("eTag") or "",
-                            "ctag": item.get("cTag") or "",
-                            "web_url": item.get("webUrl") or "",
-                            "download_url": item.get("@microsoft.graph.downloadUrl") or "",
-                        })
+                all_items.extend(data.get("value", []))
                 next_url = data.get("@odata.nextLink")
 
-        await _walk_graph(base_folder, "")
+            if min_ver is not None and depth == 0:
+                kept_subs = []
+                skipped_names = []
+                for item in all_items:
+                    name = item.get("name", "")
+                    if not name or "folder" not in item:
+                        continue
+                    v_tuple = self.parse_version_folder(name)
+                    if v_tuple is not None and self.compare_version_tuples(v_tuple, min_ver) >= 0:
+                        kept_subs.append((v_tuple, item))
+                    else:
+                        skipped_names.append(name)
+                kept_subs.sort(key=lambda x: x[0], reverse=True)
+                log_event(
+                    "SHAREPOINT",
+                    f"🔎 [FILTRE VERSION >= {min_version_folder}] Répertoires retenus : "
+                    f"{[i.get('name') for _, i in kept_subs]} | Ignorés : {skipped_names}"
+                )
+                for v_tuple, item in kept_subs:
+                    name = item.get("name", "")
+                    sub_remote = f"{current_folder}/{name}" if current_folder else name
+                    await _walk_graph(sub_remote, name, depth + 1, name, v_tuple)
+                return
+
+            for item in all_items:
+                name = item.get("name", "")
+                if not name:
+                    continue
+                item_rel = f"{rel_prefix}/{name}" if rel_prefix else name
+
+                if "folder" in item:
+                    if recursive:
+                        sub_remote = f"{current_folder}/{name}" if current_folder else name
+                        await _walk_graph(sub_remote, item_rel, depth + 1, version_folder, version_folder_tuple)
+                elif "file" in item:
+                    lm = item.get("lastModifiedDateTime")
+                    results.append({
+                        "id": item.get("id"),
+                        "name": name,
+                        "relative_path": item_rel,
+                        "size": int(item.get("size") or 0),
+                        "last_modified": lm,
+                        "last_modified_ts": self._parse_iso_timestamp(lm),
+                        "etag": item.get("eTag") or "",
+                        "ctag": item.get("cTag") or "",
+                        "web_url": item.get("webUrl") or "",
+                        "download_url": item.get("@microsoft.graph.downloadUrl") or "",
+                        "version_folder": version_folder,
+                        "version_folder_tuple": list(version_folder_tuple),
+                    })
+
+        await _walk_graph(base_folder, "", 0, "", ())
         return results
 
     async def download_file(
