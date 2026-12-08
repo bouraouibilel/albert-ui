@@ -13,10 +13,12 @@ from app.services.watcher_service import watcher_service
 
 # Import résilient du logger et du consommomètre utilisateur
 try:
-    from app.core.logger import get_recent_logs, record_user_request
+    from app.core.logger import get_recent_logs, get_logs_paged, record_user_request
 except ImportError:
-    def get_recent_logs():
+    def get_recent_logs(limit: int = 200):
         return []
+    def get_logs_paged(limit: int = 100, offset: int = 0, level: str = "", search: str = ""):
+        return {"items": [], "total": 0, "limit": limit, "offset": offset, "has_older": False, "has_newer": False}
     def record_user_request(*args, **kwargs):
         pass
 
@@ -194,6 +196,12 @@ async def health_check():
 async def get_logs():
     """Endpoint de consultation du journal des événements et des appels LLM en temps réel."""
     return get_recent_logs()
+
+
+@app.get(f"{settings.API_V1_STR}/logs/paged")
+async def get_logs_history_paged(limit: int = 100, offset: int = 0, level: str = "", search: str = ""):
+    """Endpoint paginé du journal des événements permettant de reculer dans l'historique."""
+    return get_logs_paged(limit=limit, offset=offset, level=level, search=search)
 
 class ModelsConfigPayload(BaseModel):
     vision: str = Field(default="", max_length=200)
