@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     IMAGE_BASE_URL: str = os.getenv("IMAGE_BASE_URL", "/static/images")
 
     # Configuration SharePoint Online (Entra ID - Authentification par certificat, lecture seule)
+    SHAREPOINT_API_MODE: str = os.getenv("SHAREPOINT_API_MODE", "rest")  # "rest" (SharePoint natif) ou "graph" (Microsoft Graph)
     SHAREPOINT_TENANT_ID: str = os.getenv("SHAREPOINT_TENANT_ID", "")
     SHAREPOINT_CLIENT_ID: str = os.getenv("SHAREPOINT_CLIENT_ID", "")
     SHAREPOINT_CERT_THUMBPRINT: str = os.getenv("SHAREPOINT_CERT_THUMBPRINT", "")

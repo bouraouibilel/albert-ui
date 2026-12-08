@@ -10,6 +10,7 @@ from app.services.watcher_service import watcher_service
 router = APIRouter(prefix="/watchers", tags=["watchers"])
 
 class SharePointWatcherConfig(BaseModel):
+    api_mode: Optional[str] = Field("", description="Override mode API : '' (global), 'rest' (SharePoint natif) ou 'graph' (Microsoft Graph)")
     site_url: str = Field(..., description="URL du site SharePoint (ex: https://org.sharepoint.com/sites/MonSite)")
     drive_name: Optional[str] = Field("", description="Nom de la bibliothèque de documents (optionnel, défaut: Documents)")
     remote_folder_path: Optional[str] = Field("", description="Chemin du dossier dans la bibliothèque SharePoint")

@@ -12,6 +12,7 @@ router = APIRouter(prefix="/sharepoint", tags=["sharepoint"])
 
 
 class SharePointGlobalConfigRequest(BaseModel):
+    api_mode: Optional[str] = Field("rest", description="Mode API : 'rest' (SharePoint natif sans Graph) ou 'graph' (Microsoft Graph)")
     tenant_id: str = Field("", description="ID du tenant Microsoft Entra ID (Azure AD)")
     client_id: str = Field("", description="Application (client) ID de l'App Registration")
     cert_thumbprint: str = Field("", description="Empreinte SHA-1 (thumbprint) du certificat")
@@ -20,18 +21,20 @@ class SharePointGlobalConfigRequest(BaseModel):
 
 
 class SharePointTestRequest(BaseModel):
+    api_mode: Optional[str] = Field(None, description="Mode API à tester : 'rest' ou 'graph'")
     tenant_id: Optional[str] = None
     client_id: Optional[str] = None
     cert_thumbprint: Optional[str] = None
     cert_path: Optional[str] = None
     cert_password: Optional[str] = None
-    site_url: Optional[str] = Field(None, description="URL du site SharePoint à vérifier en lecture (optionnel)")
+    site_url: Optional[str] = Field(None, description="URL du site SharePoint à vérifier en lecture (requis en mode REST)")
 
 
 class SharePointBrowseRequest(BaseModel):
     site_url: str = Field(..., description="URL du site SharePoint (ex: https://org.sharepoint.com/sites/MonSite)")
     drive_name: Optional[str] = Field(None, description="Nom ou ID de la bibliothèque de documents (défaut: Documents)")
     folder_path: Optional[str] = Field("", description="Chemin relatif du dossier dans la bibliothèque")
+    api_mode: Optional[str] = Field(None, description="Mode API : 'rest' ou 'graph' (défaut: config globale)")
     tenant_id: Optional[str] = None
     client_id: Optional[str] = None
     cert_thumbprint: Optional[str] = None
@@ -91,9 +94,11 @@ async def browse_sharepoint_folder(payload: SharePointBrowseRequest):
             creds=creds,
             drive_id=current_drive["id"],
             folder_path=payload.folder_path or "",
+            site_base_url=site.get("site_base_url") or site.get("web_url"),
         )
         return {
             "status": "success",
+            "api_mode": creds.get("api_mode", "rest"),
             "site": site,
             "drives": drives,
             "current_drive": current_drive,

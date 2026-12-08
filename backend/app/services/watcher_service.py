@@ -182,7 +182,11 @@ class WatcherService:
                 else sharepoint_client.normalize_thumbprint(str(raw_thumb))
             )
 
+            raw_mode = (sp_in.get("api_mode") or "").strip().lower()
+            cleaned_mode = raw_mode if raw_mode in {"rest", "graph"} else ""
+
             cleaned_sp_cfg = {
+                "api_mode": cleaned_mode,
                 "site_url": site_url,
                 "drive_name": (sp_in.get("drive_name") or "").strip(),
                 "remote_folder_path": (sp_in.get("remote_folder_path") or "").strip().strip("/"),
@@ -461,15 +465,19 @@ class WatcherService:
 
         try:
             creds = sharepoint_client.resolve_credentials(sp_cfg)
-            log_event("SHAREPOINT", f"☁️ [SYNC] Début synchronisation lecture seule '{site_url}' (dossier: '{remote_folder or '/'}') -> '{watcher.get('collection_name')}'...")
+            api_mode = creds.get("api_mode", "rest").upper()
+            log_event("SHAREPOINT", f"☁️ [SYNC/{api_mode}] Début synchronisation lecture seule '{site_url}' (dossier: '{remote_folder or '/'}') -> '{watcher.get('collection_name')}'...")
 
             site = await sharepoint_client.resolve_site(creds, site_url)
             drive = await sharepoint_client.resolve_drive(creds, site["id"], drive_name or None)
+            site_base_url = site.get("site_base_url") or site.get("web_url")
+            log_event("SHAREPOINT", f"📂 [SYNC/{api_mode}] Site '{site['name']}' / Bibliothèque '{drive['name']}' résolus. Parcours de '{remote_folder or '/'}'...")
             remote_files = await sharepoint_client.list_files(
                 creds=creds,
                 drive_id=drive["id"],
                 folder_path=remote_folder,
                 recursive=recursive,
+                site_base_url=site_base_url,
             )
 
             # Filtrer selon extensions supportées et motif
@@ -519,6 +527,8 @@ class WatcherService:
                     destination_path=local_path,
                     download_url=rf.get("download_url") or None,
                     mtime_ts=rf.get("last_modified_ts"),
+                    site_base_url=site_base_url,
+                    server_relative_url=rf.get("server_relative_url"),
                 )
                 watcher_state[item_id] = {
                     "name": rf["name"],
@@ -565,7 +575,7 @@ class WatcherService:
                 "ingested_count": ingested,
             }
         except Exception as e:
-            err_msg = str(e)
+            err_msg = str(e).strip() or f"{type(e).__name__}: {repr(e)}"
             log_event("SHAREPOINT", f"❌ [SYNC ERREUR] Watcher #{watcher_id} ('{site_url}'): {err_msg}", level="ERROR")
             self._update_watcher_fields(watcher_id, {
                 "last_sync_at": datetime.datetime.now().isoformat(),

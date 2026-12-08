@@ -1330,7 +1330,28 @@
             <div class="bg-cyan-950/30 border border-cyan-800/40 rounded-xl p-3 text-xs text-cyan-200 flex items-start gap-2.5">
                 <i data-lucide="shield-check" class="w-4 h-4 text-cyan-400 shrink-0 mt-0.5"></i>
                 <div>
-                    <strong>Mode lecture seule (unidirectionnel) :</strong> Albert utilise exclusivement des requêtes HTTP <code>GET</code> vers Microsoft Graph API (permissions recommandées : <code>Sites.Read.All</code> ou <code>Sites.Selected</code>) pour télécharger les documents et les indexer dans vos collections.
+                    <strong>Mode lecture seule (unidirectionnel) :</strong> choisissez le mode d'API adapté à vos flux réseau et permissions Entra ID (requêtes HTTP <code>GET</code> uniquement).
+                </div>
+            </div>
+
+            <!-- Switch Mode API : SharePoint REST natif vs Microsoft Graph -->
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
+                <label class="block text-xs font-semibold text-slate-200">Mode d'accès API SharePoint</label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label class="flex items-start gap-2.5 p-2.5 rounded-lg border border-slate-800 hover:border-cyan-600/50 bg-slate-900/70 cursor-pointer transition">
+                        <input type="radio" name="sp-cfg-api-mode" id="sp-cfg-mode-rest" value="rest" checked class="mt-0.5 text-cyan-500 bg-slate-950 border-slate-600">
+                        <div>
+                            <div class="text-xs font-semibold text-cyan-300">API REST SharePoint (sans Graph)</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5">Flux : <code>login.microsoftonline.com</code> + <code>*.sharepoint.com</code> uniquement. Permission : <code>SharePoint → Sites.Read.All</code>.</div>
+                        </div>
+                    </label>
+                    <label class="flex items-start gap-2.5 p-2.5 rounded-lg border border-slate-800 hover:border-indigo-600/50 bg-slate-900/70 cursor-pointer transition">
+                        <input type="radio" name="sp-cfg-api-mode" id="sp-cfg-mode-graph" value="graph" class="mt-0.5 text-indigo-500 bg-slate-950 border-slate-600">
+                        <div>
+                            <div class="text-xs font-semibold text-indigo-300">Microsoft Graph API</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5">Flux : nécessite aussi <code>graph.microsoft.com</code>. Permission : <code>Microsoft Graph → Sites.Read.All</code>.</div>
+                        </div>
+                    </label>
                 </div>
             </div>
 
@@ -1449,14 +1470,23 @@
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Mode API</label>
+                        <select id="w-sp-api-mode" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs">
+                            <option value="">Par défaut (Config SharePoint globale)</option>
+                            <option value="rest">API REST SharePoint (sans Graph)</option>
+                            <option value="graph">Microsoft Graph API</option>
+                        </select>
+                    </div>
+                    <div>
                         <label class="block text-xs font-medium text-slate-300 mb-1">Bibliothèque (Drive)</label>
                         <input type="text" id="w-sp-drive-name" list="w-sp-drives-datalist" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="Documents (défaut)">
                         <datalist id="w-sp-drives-datalist"></datalist>
                     </div>
-                    <div>
-                        <label class="block text-xs font-medium text-slate-300 mb-1">Dossier distant dans la bibliothèque</label>
-                        <input type="text" id="w-sp-remote-folder" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="ex: General/Procedures (vide = racine)">
-                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Dossier distant dans la bibliothèque</label>
+                    <input type="text" id="w-sp-remote-folder" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2 text-xs font-mono" placeholder="ex: General/Procedures (vide = racine)">
                 </div>
 
                 <!-- Explorateur interactif de sous-dossiers SharePoint -->
@@ -3026,6 +3056,8 @@
                 drive_name: driveName || null,
                 folder_path: folderPath || ""
             };
+            const spMode = document.getElementById('w-sp-api-mode').value.trim();
+            if (spMode) payload.api_mode = spMode;
             const tid = document.getElementById('w-sp-tenant-id').value.trim();
             const cid = document.getElementById('w-sp-client-id').value.trim();
             const thumb = document.getElementById('w-sp-cert-thumbprint').value.trim();
@@ -3090,6 +3122,11 @@
             browseSharePointInModal(parts.join('/'));
         }
 
+        function _getSelectedSpConfigApiMode() {
+            const checked = document.querySelector('input[name="sp-cfg-api-mode"]:checked');
+            return checked ? checked.value : 'rest';
+        }
+
         async function openSharePointConfigModal() {
             document.getElementById('modal-sharepoint-config').classList.remove('hidden');
             const statusBox = document.getElementById('sp-cfg-status');
@@ -3098,6 +3135,9 @@
                 const res = await fetch(`${API_BASE}/sharepoint/config`);
                 if (res.ok) {
                     const cfg = await res.json();
+                    const mode = (cfg.api_mode || 'rest').toLowerCase();
+                    const modeEl = document.getElementById(mode === 'graph' ? 'sp-cfg-mode-graph' : 'sp-cfg-mode-rest');
+                    if (modeEl) modeEl.checked = true;
                     document.getElementById('sp-cfg-tenant-id').value = cfg.tenant_id || '';
                     document.getElementById('sp-cfg-client-id').value = cfg.client_id || '';
                     document.getElementById('sp-cfg-cert-thumbprint').value = cfg.has_cert_thumbprint ? '********' : '';
@@ -3129,6 +3169,7 @@
             lucide.createIcons();
 
             const payload = {
+                api_mode: _getSelectedSpConfigApiMode(),
                 tenant_id: document.getElementById('sp-cfg-tenant-id').value.trim(),
                 client_id: document.getElementById('sp-cfg-client-id').value.trim(),
                 cert_thumbprint: document.getElementById('sp-cfg-cert-thumbprint').value.trim(),
@@ -3161,6 +3202,7 @@
 
         async function saveSharePointConfig() {
             const payload = {
+                api_mode: _getSelectedSpConfigApiMode(),
                 tenant_id: document.getElementById('sp-cfg-tenant-id').value.trim(),
                 client_id: document.getElementById('sp-cfg-client-id').value.trim(),
                 cert_thumbprint: document.getElementById('sp-cfg-cert-thumbprint').value.trim(),
@@ -3204,6 +3246,7 @@
                     enabled: true,
                     is_active: true,
                     sharepoint_config: {
+                        api_mode: document.getElementById('w-sp-api-mode').value.trim(),
                         site_url: siteUrl,
                         drive_name: document.getElementById('w-sp-drive-name').value.trim(),
                         remote_folder_path: document.getElementById('w-sp-remote-folder').value.trim(),
