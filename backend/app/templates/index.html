@@ -2815,6 +2815,7 @@
                 const res = await fetch(`${API_BASE}/collections/?visibility=${currentVisibilityFilter}`);
                 const cols = await res.json();
                 cachedCollectionsList = Array.isArray(cols) ? cols : [];
+                registerCollectionsLookup(cachedCollectionsList);
                 applyCollectionsSearch();
             } catch (err) {
                 console.error("Erreur de chargement des collections:", err);
@@ -3418,10 +3419,33 @@
             }
         }
 
+        let collectionNameByIdMap = new Map();
+
+        function registerCollectionsLookup(cols) {
+            if (!Array.isArray(cols)) return;
+            cols.forEach(c => {
+                if (!c || !c.name) return;
+                if (c.id !== undefined && c.id !== null && String(c.id).trim() !== '') {
+                    collectionNameByIdMap.set(String(c.id).trim(), String(c.name).trim());
+                }
+            });
+        }
+
+        function resolveCollectionDisplayName(colId, fallbackName) {
+            const idStr = String(colId ?? '').trim();
+            const fbStr = String(fallbackName ?? '').trim();
+            const mapped = idStr ? collectionNameByIdMap.get(idStr) : null;
+            if (mapped) return mapped;
+            if (fbStr && !/^\d+$/.test(fbStr)) return fbStr;
+            if (fbStr && collectionNameByIdMap.has(fbStr)) return collectionNameByIdMap.get(fbStr);
+            return fbStr || idStr || '';
+        }
+
         async function populateCollectionDropdowns() {
             try {
                 const res = await fetch(`${API_BASE}/collections/?visibility=all`);
                 const cols = await res.json();
+                registerCollectionsLookup(cols);
                 
                 const targetSelect = document.getElementById('target-collection-select');
                 const sandboxSelect = document.getElementById('sandbox-collection-select');
@@ -3433,7 +3457,7 @@
                 const prevCompare = compareSelect ? compareSelect.value : '';
 
                 const optionsHtml = '<option value="">-- Choisir une collection --</option>' + 
-                    cols.map(c => `<option value="${c.id || c.name}">${c.name} (${c.visibility || 'privée'})</option>`).join('');
+                    cols.map(c => `<option value="${c.id || c.name}" data-name="${String(c.name || c.id || '').replace(/"/g, '&quot;')}">${c.name} (${c.visibility || 'privée'})</option>`).join('');
 
                 if (targetSelect) {
                     targetSelect.innerHTML = optionsHtml;
@@ -4179,7 +4203,8 @@
                 const sp = w.sharepoint_config || {};
                 const syncStatus = w.last_sync_status || 'idle';
                 const lastSyncTxt = w.last_sync_at ? new Date(w.last_sync_at).toLocaleString() : 'Jamais';
-                const safeColName = (w.collection_name || '').replace(/'/g, "\\'");
+                const resolvedColName = resolveCollectionDisplayName(w.collection_id, w.collection_name);
+                const safeColName = resolvedColName.replace(/'/g, "\\'");
 
                 let spStatusPill = '';
                 if (isSP) {
@@ -4208,7 +4233,7 @@
                                 </span>
                                 ${isSP ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">☁️ SHAREPOINT · LECTURE SEULE</span>` : ''}
                             </div>
-                            <span class="text-[10px] font-mono text-indigo-400 bg-indigo-950/50 px-2 py-0.5 rounded border border-indigo-800/40">${w.collection_name}</span>
+                            <span class="text-[10px] font-mono text-indigo-400 bg-indigo-950/50 px-2 py-0.5 rounded border border-indigo-800/40" title="Collection ID: ${w.collection_id || ''}">${resolvedColName}</span>
                         </div>
 
                         ${isSP ? `
@@ -4280,7 +4305,8 @@
             const optsHtml = '<option value="all">Toutes les applications</option>' +
                 availableCols.map(c => {
                     const safeId = String(c.id || '').replace(/"/g, '&quot;');
-                    const safeName = String(c.name || c.id || '').replace(/</g, '&lt;');
+                    const displayName = resolveCollectionDisplayName(c.id, c.name);
+                    const safeName = String(displayName || c.id || '').replace(/</g, '&lt;');
                     return `<option value="${safeId}">${safeName}</option>`;
                 }).join('');
             if (sel.innerHTML !== optsHtml) {
@@ -4520,7 +4546,9 @@
                                 const dt = h.started_at ? new Date(h.started_at).toLocaleTimeString() : '';
                                 const safeFilename = (h.filename || '').replace(/'/g, "\\'");
                                 const isChecked = selectedWatcherHistoryIds.has(String(h.id));
-                                const appLabel = h.app_name || h.collection_name || '';
+                                const resolvedColName = resolveCollectionDisplayName(h.collection_id, h.collection_name);
+                                const rawAppName = (h.app_name || '').trim();
+                                const appLabel = (rawAppName && !/^\d+$/.test(rawAppName)) ? rawAppName : resolvedColName;
                                 const appVerBadge = h.app_version
                                     ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-950/60 text-cyan-300 border border-cyan-700/50 font-mono text-[10px] font-semibold shrink-0" title="Application & Version">${appLabel ? `${appLabel} · ` : ''}${h.app_version}</span>`
                                     : '';
@@ -4537,7 +4565,7 @@
                                                 ${appVerBadge}
                                             </div>
                                         </td>
-                                        <td class="p-3"><span class="px-2 py-0.5 bg-indigo-950 text-indigo-300 border border-indigo-800/60 rounded font-mono text-[10px]">${h.collection_name}</span></td>
+                                        <td class="p-3"><span class="px-2 py-0.5 bg-indigo-950 text-indigo-300 border border-indigo-800/60 rounded font-mono text-[10px]" title="ID: ${h.collection_id || ''}">${resolvedColName}</span></td>
                                         <td class="p-3">${statusBadge}</td>
                                         <td class="p-3 text-slate-400 font-mono text-[11px]">${h.processing_time_sec ? h.processing_time_sec + 's' : '-'}</td>
                                         <td class="p-3 text-right">
@@ -5177,10 +5205,14 @@
         }
 
         async function createWatcherSubmit() {
-            const colSelect = document.getElementById('w-create-col-select').value;
+            const colSelectEl = document.getElementById('w-create-col-select');
+            const colSelect = colSelectEl ? colSelectEl.value : '';
             if (!colSelect) {
                 return alert("Veuillez sélectionner une collection cible Albert API.");
             }
+            const selectedOpt = colSelectEl && colSelectEl.options ? colSelectEl.options[colSelectEl.selectedIndex] : null;
+            const colDisplayName = (selectedOpt && selectedOpt.getAttribute('data-name'))
+                || resolveCollectionDisplayName(colSelect, '');
 
             const existingObj = editingWatcherId ? cachedWatchersList.find(item => item.id === editingWatcherId) : null;
             const keepEnabled = existingObj ? (existingObj.enabled !== false) : true;
@@ -5194,7 +5226,7 @@
                 bodyPayload = {
                     watcher_id: editingWatcherId || null,
                     collection_id: colSelect,
-                    collection_name: colSelect,
+                    collection_name: colDisplayName || colSelect,
                     source_type: 'sharepoint',
                     folder_path: document.getElementById('w-sp-local-dir').value.trim(),
                     filter_pattern: document.getElementById('w-sp-filter').value.trim() || '*',
@@ -5224,7 +5256,7 @@
                 bodyPayload = {
                     watcher_id: editingWatcherId || null,
                     collection_id: colSelect,
-                    collection_name: colSelect,
+                    collection_name: colDisplayName || colSelect,
                     source_type: 'local',
                     folder_path: folderPath,
                     filter_pattern: document.getElementById('w-create-filter').value.trim() || '*',

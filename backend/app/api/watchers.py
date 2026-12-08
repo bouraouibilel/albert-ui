@@ -203,8 +203,19 @@ async def create_or_update_watcher(payload: WatcherCreateRequest):
     if src_type == "sharepoint" and (not payload.sharepoint_config or not payload.sharepoint_config.site_url.strip()):
         raise HTTPException(status_code=400, detail="L'URL du site SharePoint est obligatoire.")
 
-    col_id = payload.collection_id or payload.collection_name or "default"
-    col_name = payload.collection_name or payload.collection_id or "default"
+    col_id = (payload.collection_id or payload.collection_name or "default").strip()
+    col_name = (payload.collection_name or "").strip()
+    # Si le nom de collection est absent ou identique à un ID numérique, résoudre le vrai nom via Albert API
+    if not col_name or (col_name == col_id and col_id.isdigit()):
+        try:
+            from app.services.albert_client import albert_client
+            col_details = await albert_client.get_collection(col_id)
+            if isinstance(col_details, dict) and col_details.get("name"):
+                col_name = str(col_details["name"]).strip()
+        except Exception:
+            pass
+    if not col_name:
+        col_name = col_id
     is_enabled = payload.enabled if payload.enabled is not None else (payload.is_active if payload.is_active is not None else True)
     sp_dict = payload.sharepoint_config.model_dump() if payload.sharepoint_config else None
 
