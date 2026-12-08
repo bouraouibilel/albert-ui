@@ -54,7 +54,7 @@ async def list_watchers():
     Récupère la liste des dossiers d'écoute configurés ainsi que les statistiques globales.
     """
     watchers = watcher_service.get_watchers_public()
-    history = watcher_service.get_history(limit=500)
+    history = watcher_service.get_history(limit=2000)
 
     total_watchers = len(watchers)
     active_watchers = sum(1 for w in watchers if w.get("enabled", True))
@@ -63,6 +63,7 @@ async def list_watchers():
     processing_count = sum(1 for h in history if h.get("status") == "processing")
     completed_count = sum(1 for h in history if h.get("status") == "completed")
     error_count = sum(1 for h in history if h.get("status") == "error")
+    cancelled_count = sum(1 for h in history if h.get("status") == "cancelled")
 
     return {
         "watchers": watchers,
@@ -73,9 +74,11 @@ async def list_watchers():
             "processing_count": processing_count,
             "completed_count": completed_count,
             "error_count": error_count,
+            "cancelled_count": cancelled_count,
             "processing": processing_count,
             "completed": completed_count,
-            "errors": error_count
+            "errors": error_count,
+            "cancelled": cancelled_count,
         }
     }
 
@@ -97,7 +100,7 @@ async def get_live_status(
     Endpoint haute performance fournissant l'état complet en temps réel (stats + watchers + historique) en un seul appel.
     """
     watchers = watcher_service.get_watchers_public()
-    all_history = watcher_service.get_history(limit=500)
+    all_history = watcher_service.get_history(limit=2000)
 
     total_watchers = len(watchers)
     active_watchers = sum(1 for w in watchers if w.get("enabled", True))
@@ -106,6 +109,7 @@ async def get_live_status(
     processing_count = sum(1 for h in all_history if h.get("status") == "processing")
     completed_count = sum(1 for h in all_history if h.get("status") == "completed")
     error_count = sum(1 for h in all_history if h.get("status") == "error")
+    cancelled_count = sum(1 for h in all_history if h.get("status") == "cancelled")
 
     filtered_history = all_history
     if status and status.lower() != "all":
@@ -121,12 +125,45 @@ async def get_live_status(
             "processing_count": processing_count,
             "completed_count": completed_count,
             "error_count": error_count,
+            "cancelled_count": cancelled_count,
             "processing": processing_count,
             "completed": completed_count,
-            "errors": error_count
+            "errors": error_count,
+            "cancelled": cancelled_count,
         },
         "history": filtered_history
     }
+
+@router.get("/history/paged", response_model=Dict[str, Any])
+@router.get("/history/paged/", response_model=Dict[str, Any])
+async def get_history_paged(
+    status: Optional[str] = Query(None, description="Filtrer par statut: processing, completed, error, cancelled"),
+    collection_id: Optional[str] = Query(None, description="Filtrer par collection"),
+    search: Optional[str] = Query(None, description="Recherche par nom de fichier, version applicative ou collection"),
+    page: int = Query(1, ge=1, description="Numéro de page (1-based)"),
+    page_size: int = Query(20, ge=1, le=200, description="Nombre d'éléments par page"),
+):
+    """
+    Récupère l'historique paginé des documents indexés et en cours d'indexation.
+    """
+    return watcher_service.get_history_paged(
+        status=status,
+        collection_id=collection_id,
+        search=search,
+        page=page,
+        page_size=page_size,
+    )
+
+@router.post("/cancel-all", response_model=Dict[str, Any])
+@router.post("/cancel-all/", response_model=Dict[str, Any])
+async def cancel_all_indexings(
+    watcher_id: Optional[str] = Query(None, description="Limiter l'annulation à un watcher spécifique"),
+    collection_id: Optional[str] = Query(None, description="Limiter l'annulation à une collection spécifique"),
+):
+    """
+    Annule massivement toutes les indexations en cours (ainsi que les synchronisations SharePoint actives).
+    """
+    return watcher_service.cancel_all_processing(watcher_id=watcher_id, collection_id=collection_id)
 
 @router.get("/history", response_model=List[Dict[str, Any]])
 @router.get("/history/", response_model=List[Dict[str, Any]])
@@ -267,6 +304,21 @@ async def get_watcher_history_markdown(item_id: str):
         "char_count": len(content),
         "file_size": stat.st_size,
         "mtime": stat.st_mtime
+    }
+
+@router.post("/history/{item_id}/cancel")
+@router.post("/history/{item_id}/cancel/")
+async def cancel_file(item_id: str):
+    """
+    Annule l'indexation en cours d'un document spécifique.
+    """
+    res = watcher_service.cancel_history_item(item_id)
+    if not res.get("cancelled"):
+        raise HTTPException(status_code=400, detail=res.get("reason") or "Impossible d'annuler cet élément.")
+    return {
+        "status": "success",
+        "message": f"Indexation annulée pour '{res.get('filename')}'",
+        **res,
     }
 
 @router.post("/history/{item_id}/retry")

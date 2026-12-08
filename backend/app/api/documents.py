@@ -38,6 +38,7 @@ class IngestRequest(BaseModel):
     filename: str
     markdown_content: str
     original_format: Optional[str] = ".md"
+    app_version: Optional[str] = ""
     chunk_size: Optional[int] = 2048
     chunk_overlap: Optional[int] = 256
     preset_separators: Optional[str] = "markdown"
@@ -84,6 +85,31 @@ async def list_documents(collection_id: Optional[str] = Query(None, description=
                     merged[doc_key] = d
                 else:
                     merged[doc_key].update(d)
+
+    # 3. Enrichir avec app_version depuis l'historique des watchers si absent
+    try:
+        w_history = watcher_service.get_history(collection_id=collection_id, limit=2000)
+        by_doc_id = {}
+        by_stem = {}
+        for h in w_history:
+            av = (h.get("app_version") or "").strip()
+            if not av:
+                continue
+            if h.get("albert_document_id"):
+                by_doc_id[str(h["albert_document_id"])] = av
+            if h.get("filename"):
+                by_stem[Path(h["filename"]).stem.lower()] = av
+        for doc_obj in merged.values():
+            if not doc_obj.get("app_version"):
+                did = str(doc_obj.get("id") or "")
+                dname = str(doc_obj.get("name") or doc_obj.get("filename") or "")
+                stem = Path(dname).stem.lower() if dname else ""
+                if did and did in by_doc_id:
+                    doc_obj["app_version"] = by_doc_id[did]
+                elif stem and stem in by_stem:
+                    doc_obj["app_version"] = by_stem[stem]
+    except Exception:
+        pass
 
     return list(merged.values())
 
@@ -174,7 +200,8 @@ async def get_document_chunks(document_id: str, limit: int = Query(50, descripti
 @router.post("/convert")
 async def convert_document(
     file: UploadFile = File(...),
-    collection_name: Optional[str] = Form("")
+    collection_name: Optional[str] = Form(""),
+    app_version: Optional[str] = Form("")
 ):
     """
     Étape cruciale 1: Reçoit un document brut (PDF, DOCX, XLSX, HTML), extrait les textes, tableaux
@@ -193,7 +220,8 @@ async def convert_document(
         conversion_result = await DocumentConverter.convert_to_markdown(
             file_path=raw_file_path,
             filename=file.filename,
-            collection_name=collection_name or ""
+            collection_name=collection_name or "",
+            app_version=app_version or ""
         )
 
         md_filename = f"{os.path.splitext(file.filename)[0]}.md"
@@ -209,6 +237,7 @@ async def convert_document(
             "md_filename": md_filename,
             "doc_title": conversion_result.get("doc_title", ""),
             "doc_version": conversion_result.get("doc_version", "N/A"),
+            "app_version": conversion_result.get("app_version", ""),
             "markdown_content": conversion_result["markdown_content"],
             "pages_count": conversion_result["pages_count"],
             "tables_count": conversion_result["tables_count"],
@@ -249,13 +278,17 @@ async def ingest_document_to_albert(payload: IngestRequest):
 
     doc_meta_extracted = DocumentConverter.extract_doc_metadata(payload.filename)
 
+    doc_title_val = doc_meta_extracted[0] if isinstance(doc_meta_extracted, tuple) else doc_meta_extracted.get("doc_title", payload.filename)
+    doc_ver_val = doc_meta_extracted[1] if isinstance(doc_meta_extracted, tuple) else doc_meta_extracted.get("doc_version", "V1.0")
+
     docs = get_local_docs()
     new_doc_meta = {
         "id": result.get("id", temp_id),
         "filename": f"{temp_id}_{md_filename}",
         "name": payload.filename,
-        "doc_title": doc_meta_extracted["doc_title"],
-        "doc_version": doc_meta_extracted["doc_version"],
+        "doc_title": doc_title_val,
+        "doc_version": doc_ver_val,
+        "app_version": (payload.app_version or "").strip(),
         "collection_id": payload.collection_id,
         "original_format": payload.original_format,
         "size_chars": len(payload.markdown_content),

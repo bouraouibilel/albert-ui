@@ -255,12 +255,13 @@ class DocumentConverter:
         return rows
 
     @staticmethod
-    async def convert_to_markdown(file_path: str, filename: str, collection_name: str = "") -> dict:
+    async def convert_to_markdown(file_path: str, filename: str, collection_name: str = "", app_version: str = "") -> dict:
         ext = os.path.splitext(filename)[1].lower()
         doc_prefix = str(uuid.uuid4())[:8]
         t0 = time.time()
 
         doc_title, doc_version = DocumentConverter.extract_doc_metadata(filename)
+        app_version_clean = (app_version or "").strip()
 
         # Structure de répertoire pour les images : <collection_id_ou_nom>/<nom_document>
         col_folder = DocumentConverter._sanitize_path_segment(collection_name or "default")
@@ -325,19 +326,24 @@ class DocumentConverter:
 
         cleaned_text = DocumentConverter._clean_markdown_text(raw_text)
 
+        app_ver_yaml = f"app_version: \"{app_version_clean}\"\n" if app_version_clean else ""
+        app_ver_title = f" | Application {app_version_clean}" if app_version_clean else ""
+        app_ver_extra = f"APP_VERSION: {app_version_clean}" if app_version_clean else ""
+
         metadata_header = (
             "---\n"
             f"title: \"{filename}\"\n"
             f"document_name: \"{doc_title}\"\n"
             f"version: \"{doc_version}\"\n"
+            f"{app_ver_yaml}"
             f"converted_at: \"{datetime.datetime.now().isoformat()}\"\n"
             f"source_format: \"{ext}\"\n"
             f"pages: {pages_count}\n"
             f"tables_detected: {tables_count}\n"
             f"target_collection: \"{collection_name}\"\n"
             "---\n\n"
-            f"# Document : {doc_title} (Version {doc_version})\n"
-            f"{DocumentConverter._build_context_tag(doc_title, doc_version, 'En-tête Document')}\n\n"
+            f"# Document : {doc_title} (Version {doc_version}{app_ver_title})\n"
+            f"{DocumentConverter._build_context_tag(doc_title, doc_version, 'En-tête Document', extra=app_ver_extra)}\n\n"
         )
 
         final_markdown = metadata_header + cleaned_text
@@ -350,6 +356,7 @@ class DocumentConverter:
             "filename": filename,
             "doc_title": doc_title,
             "doc_version": doc_version,
+            "app_version": app_version_clean,
             "pages_count": pages_count,
             "tables_count": tables_count,
             "char_count": len(final_markdown),

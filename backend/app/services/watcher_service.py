@@ -33,7 +33,11 @@ class WatcherService:
         self._semaphore = asyncio.Semaphore(2)  # Jusqu'à 2 conversions en parallèle pour ne pas saturer l'API
         self._active_file_keys: Set[Tuple[str, int, int]] = set()
         self._active_task_ids: Set[str] = set()
+        self._active_tasks: Dict[str, asyncio.Task] = {}
+        self._active_item_meta: Dict[str, Dict[str, Any]] = {}
+        self._cancelled_task_ids: Set[str] = set()
         self._sp_syncing_ids: Set[str] = set()
+        self._cancel_sp_sync_ids: Set[str] = set()
         self._ensure_storage_files()
 
     def _ensure_storage_files(self):
@@ -93,6 +97,39 @@ class WatcherService:
         with open(WATCHERS_CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(watchers, f, indent=2, ensure_ascii=False)
 
+    @staticmethod
+    def extract_app_version_from_path(file_path: str, base_folder: str = "") -> str:
+        """
+        Extrait la version applicative (ex: '2027.1', '2026.x', 'v2027.2') depuis les segments
+        du chemin de répertoire contenant le fichier.
+        """
+        if not file_path:
+            return ""
+        try:
+            p = Path(file_path)
+            parts: List[str] = []
+            if base_folder:
+                try:
+                    rel = p.resolve().relative_to(Path(base_folder).resolve())
+                    parts = list(rel.parent.parts)
+                except Exception:
+                    parts = list(p.parent.parts)
+            else:
+                parts = list(p.parent.parts)
+            for seg in parts:
+                if sharepoint_client.parse_version_folder(seg) is not None:
+                    return seg.strip()
+        except Exception:
+            pass
+        return ""
+
+    def _enrich_history_app_version(self, item: Dict[str, Any]) -> Dict[str, Any]:
+        if not item.get("app_version"):
+            inferred = self.extract_app_version_from_path(item.get("file_path", ""))
+            if inferred:
+                item["app_version"] = inferred
+        return item
+
     def get_history(self, status: Optional[str] = None, collection_id: Optional[str] = None, limit: int = 200) -> List[Dict[str, Any]]:
         self._ensure_storage_files()
         try:
@@ -105,10 +142,60 @@ class WatcherService:
                 items = [i for i in items if str(i.get("collection_id")) == str(collection_id)]
                 
             items.sort(key=lambda x: x.get("detected_at", ""), reverse=True)
-            return items[:limit]
+            sliced = items[:limit]
+            return [self._enrich_history_app_version(i) for i in sliced]
         except Exception as e:
             log_event("WATCHER", f"⚠️ Erreur lecture historique watchers: {e}", level="WARNING")
             return []
+
+    def get_history_paged(
+        self,
+        status: Optional[str] = None,
+        collection_id: Optional[str] = None,
+        search: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> Dict[str, Any]:
+        """Retourne l'historique paginé et filtrable des documents indexés / en cours d'indexation."""
+        self._ensure_storage_files()
+        try:
+            with open(WATCHERS_HISTORY_FILE, "r", encoding="utf-8") as f:
+                items = json.load(f)
+        except Exception as e:
+            log_event("WATCHER", f"⚠️ Erreur lecture historique watchers: {e}", level="WARNING")
+            items = []
+
+        if status and status.lower() != "all":
+            items = [i for i in items if i.get("status") == status.lower()]
+        if collection_id:
+            items = [i for i in items if str(i.get("collection_id")) == str(collection_id)]
+
+        items = [self._enrich_history_app_version(i) for i in items]
+
+        if search and search.strip():
+            q = search.strip().lower()
+            items = [
+                i for i in items
+                if q in str(i.get("filename", "")).lower()
+                or q in str(i.get("app_version", "")).lower()
+                or q in str(i.get("collection_name", "")).lower()
+                or q in str(i.get("progress_step", "")).lower()
+            ]
+
+        items.sort(key=lambda x: x.get("detected_at", ""), reverse=True)
+        total = len(items)
+        page_size = max(1, min(int(page_size or 20), 200))
+        total_pages = max(1, (total + page_size - 1) // page_size)
+        page = max(1, min(int(page or 1), total_pages))
+        start = (page - 1) * page_size
+        end = start + page_size
+        return {
+            "items": items[start:end],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+        }
 
     def save_history(self, history: List[Dict[str, Any]]):
         self._ensure_storage_files()
@@ -116,7 +203,7 @@ class WatcherService:
             json.dump(history, f, indent=2, ensure_ascii=False)
 
     def _update_history_item(self, item_id: str, updates: Dict[str, Any]):
-        history = self.get_history(limit=500)
+        history = self.get_history(limit=2000)
         found = False
         for item in history:
             if item.get("id") == item_id:
@@ -655,6 +742,9 @@ class WatcherService:
             dedup_skipped_count = 0
 
             for rf in matching_files:
+                if watcher_id in self._cancel_sp_sync_ids:
+                    log_event("SHAREPOINT", f"🛑 [ANNULÉ] Synchronisation SharePoint interrompue pour le watcher #{watcher_id}", level="WARNING")
+                    break
                 item_id = rf["id"]
                 rel_parts = self._sanitize_relative_path(rf["relative_path"])
                 if not rel_parts:
@@ -696,6 +786,7 @@ class WatcherService:
                     "name": rf["name"],
                     "relative_path": rf["relative_path"],
                     "local_path": local_path,
+                    "app_version": rf.get("version_folder") or self.extract_app_version_from_path(local_path, local_sync_dir),
                     "etag": rf.get("etag") or "",
                     "size": rf.get("size") or 0,
                     "last_modified_ts": rf.get("last_modified_ts"),
@@ -717,11 +808,14 @@ class WatcherService:
                 "last_sync_remote_count": len(matching_files),
             })
 
-            # Lancer immédiatement la conversion .md + indexation dans Albert API
-            ingested = await self.scan_all_folders(
-                force_reprocess=force_download,
-                target_watcher_id=watcher_id,
-            )
+            # Lancer immédiatement la conversion .md + indexation dans Albert API (sauf si annulé)
+            if watcher_id in self._cancel_sp_sync_ids:
+                ingested = 0
+            else:
+                ingested = await self.scan_all_folders(
+                    force_reprocess=force_download,
+                    target_watcher_id=watcher_id,
+                )
 
             log_event(
                 "SHAREPOINT",
@@ -753,6 +847,7 @@ class WatcherService:
             }
         finally:
             self._sp_syncing_ids.discard(watcher_id)
+            self._cancel_sp_sync_ids.discard(watcher_id)
 
     async def sync_all_sharepoint_watchers(
         self,
@@ -874,11 +969,12 @@ class WatcherService:
                     if file_key in self._active_file_keys:
                         continue
 
-                    # En mode normal (non forcé), ignorer les fichiers déjà traités avec succès
+                    # En mode normal (non forcé), ignorer les fichiers déjà traités, en cours ou annulés manuellement
                     if not force_reprocess:
-                        if file_key in known_files and known_files[file_key] in ["completed", "processing"]:
+                        if file_key in known_files and known_files[file_key] in ["completed", "processing", "cancelled"]:
                             continue
 
+                    app_version = self.extract_app_version_from_path(resolved_path, folder_path)
                     existing_item = known_by_normpath.get(norm_path)
                     if force_reprocess and existing_item:
                         item_id = existing_item["id"]
@@ -889,6 +985,7 @@ class WatcherService:
                             "collection_name": collection_name,
                             "file_path": resolved_path,
                             "filename": f.name,
+                            "app_version": app_version or existing_item.get("app_version", ""),
                             "file_size": file_size,
                             "file_mtime": file_mtime,
                             "status": "processing",
@@ -898,13 +995,27 @@ class WatcherService:
                             "started_at": now_str,
                             "completed_at": None
                         })
+                        self._cancelled_task_ids.discard(item_id)
                         self._active_file_keys.add(file_key)
                         self._active_task_ids.add(item_id)
+                        self._active_item_meta[item_id] = {
+                            "file_key": file_key,
+                            "watcher_id": watcher_id,
+                            "collection_id": str(collection_id),
+                            "filename": f.name,
+                        }
                         new_detected_items.append((existing_item, file_key, False))
                     else:
                         item_id = f"item_{str(uuid.uuid4())[:8]}"
+                        self._cancelled_task_ids.discard(item_id)
                         self._active_file_keys.add(file_key)
                         self._active_task_ids.add(item_id)
+                        self._active_item_meta[item_id] = {
+                            "file_key": file_key,
+                            "watcher_id": watcher_id,
+                            "collection_id": str(collection_id),
+                            "filename": f.name,
+                        }
 
                         history_item = {
                             "id": item_id,
@@ -913,6 +1024,7 @@ class WatcherService:
                             "collection_name": collection_name,
                             "file_path": resolved_path,
                             "filename": f.name,
+                            "app_version": app_version,
                             "file_size": file_size,
                             "file_mtime": file_mtime,
                             "status": "processing",
@@ -939,7 +1051,8 @@ class WatcherService:
                 self.save_watchers(watchers)
 
                 for item, f_key, _ in new_detected_items:
-                    asyncio.create_task(self._process_file_worker(item, f_key))
+                    task = asyncio.create_task(self._process_file_worker(item, f_key))
+                    self._active_tasks[item["id"]] = task
 
             return len(new_detected_items)
 
@@ -950,12 +1063,21 @@ class WatcherService:
         file_path = history_item["file_path"]
         collection_id = history_item["collection_id"]
         collection_name = history_item["collection_name"]
+        app_version = history_item.get("app_version") or self.extract_app_version_from_path(file_path)
         old_doc_id = history_item.get("old_albert_document_id") or history_item.get("albert_document_id")
         t_start = time.time()
 
         try:
+            if item_id in self._cancelled_task_ids:
+                raise asyncio.CancelledError()
+
             async with self._semaphore:
+                if item_id in self._cancelled_task_ids:
+                    raise asyncio.CancelledError()
+
                 history_item["progress_step"] = "Conversion Markdown & Analyse LLM..."
+                if app_version:
+                    history_item["app_version"] = app_version
                 self._update_history_item(item_id, history_item)
                 log_event("WATCHER", f"🔄 [CONVERSION] Traitement de '{filename}' pour '{collection_name}' (ID: {collection_id})...")
 
@@ -963,8 +1085,12 @@ class WatcherService:
                 conv_result = await DocumentConverter.convert_to_markdown(
                     file_path=file_path,
                     filename=filename,
-                    collection_name=collection_name
+                    collection_name=collection_name,
+                    app_version=app_version
                 )
+
+                if item_id in self._cancelled_task_ids:
+                    raise asyncio.CancelledError()
 
                 # Si c'est une régénération d'un document déjà indexé, supprimer l'ancien document dans Albert API pour éviter les doublons
                 if old_doc_id and str(old_doc_id) != "OK":
@@ -1027,6 +1153,7 @@ class WatcherService:
                         "name": filename,
                         "doc_title": conv_result.get("doc_title", Path(filename).stem),
                         "doc_version": conv_result.get("doc_version", "N/A"),
+                        "app_version": app_version or "",
                         "collection_id": collection_id,
                         "original_format": Path(filename).suffix.lower(),
                         "size_chars": conv_result["char_count"],
@@ -1069,6 +1196,16 @@ class WatcherService:
 
                 log_event("WATCHER", f"✅ [TRAITÉ] Document '{filename}' converti et indexé avec succès dans Albert API (Doc #{albert_doc_id} en {elapsed_sec}s)")
 
+        except asyncio.CancelledError:
+            log_event("WATCHER", f"🛑 [ANNULÉ] Traitement annulé pour '{filename}' (item {item_id})", level="WARNING")
+            history_item.update({
+                "status": "cancelled",
+                "progress_step": "Annulé",
+                "error_message": None,
+                "completed_at": datetime.datetime.now().isoformat()
+            })
+            self._update_history_item(item_id, history_item)
+
         except Exception as e:
             err_msg = str(e)
             log_event("WATCHER", f"❌ [ERREUR] Échec du traitement de '{filename}': {err_msg}", level="ERROR")
@@ -1086,10 +1223,104 @@ class WatcherService:
                 self._active_file_keys.discard(file_key)
             if item_id in self._active_task_ids:
                 self._active_task_ids.discard(item_id)
+            self._active_tasks.pop(item_id, None)
+            self._active_item_meta.pop(item_id, None)
+            self._cancelled_task_ids.discard(item_id)
+
+    def cancel_history_item(self, item_id: str) -> Dict[str, Any]:
+        """Annule une indexation en cours pour un document spécifique."""
+        history = self.get_history(limit=2000)
+        target = next((h for h in history if h.get("id") == item_id), None)
+        if not target:
+            return {"cancelled": False, "reason": "Élément introuvable"}
+
+        self._cancelled_task_ids.add(item_id)
+        task = self._active_tasks.get(item_id)
+        if task and not task.done():
+            task.cancel()
+
+        meta = self._active_item_meta.pop(item_id, None)
+        if meta and meta.get("file_key") in self._active_file_keys:
+            self._active_file_keys.discard(meta["file_key"])
+        self._active_task_ids.discard(item_id)
+
+        if target.get("status") == "processing" or (task and not task.done()):
+            target.update({
+                "status": "cancelled",
+                "progress_step": "Annulé",
+                "error_message": None,
+                "completed_at": datetime.datetime.now().isoformat(),
+            })
+            self.save_history(history)
+            log_event("WATCHER", f"🛑 [ANNULATION UNITAIRE] Indexation annulée pour '{target.get('filename')}'", level="WARNING")
+            return {"cancelled": True, "item_id": item_id, "filename": target.get("filename")}
+
+        return {"cancelled": False, "reason": f"Le document n'est pas en cours d'indexation (statut: {target.get('status')})"}
+
+    def cancel_all_processing(
+        self,
+        watcher_id: Optional[str] = None,
+        collection_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Annule massivement toutes les indexations en cours (et synchronisations SharePoint actives)."""
+        # 1. Signaler l'arrêt aux synchronisations SharePoint en cours
+        for sp_wid in list(self._sp_syncing_ids):
+            if watcher_id and sp_wid != watcher_id:
+                continue
+            self._cancel_sp_sync_ids.add(sp_wid)
+
+        # 2. Annuler toutes les tâches asyncio actives correspondantes
+        cancelled_ids: Set[str] = set()
+        for item_id, task in list(self._active_tasks.items()):
+            meta = self._active_item_meta.get(item_id, {})
+            if watcher_id and meta.get("watcher_id") != watcher_id:
+                continue
+            if collection_id and str(meta.get("collection_id")) != str(collection_id):
+                continue
+            self._cancelled_task_ids.add(item_id)
+            if task and not task.done():
+                task.cancel()
+            cancelled_ids.add(item_id)
+            if meta.get("file_key") in self._active_file_keys:
+                self._active_file_keys.discard(meta["file_key"])
+            self._active_task_ids.discard(item_id)
+
+        # 3. Marquer immédiatement tous les éléments 'processing' correspondants comme 'cancelled'
+        history = self.get_history(limit=2000)
+        now_iso = datetime.datetime.now().isoformat()
+        updated_count = 0
+        for h in history:
+            if h.get("status") != "processing" and h.get("id") not in cancelled_ids:
+                continue
+            if watcher_id and h.get("watcher_id") != watcher_id:
+                continue
+            if collection_id and str(h.get("collection_id")) != str(collection_id):
+                continue
+            h.update({
+                "status": "cancelled",
+                "progress_step": "Annulé",
+                "error_message": None,
+                "completed_at": now_iso,
+            })
+            updated_count += 1
+
+        if updated_count > 0:
+            self.save_history(history)
+
+        log_event(
+            "WATCHER",
+            f"🛑 [ANNULATION MASSIVE] {updated_count} indexation(s) en cours annulée(s).",
+            level="WARNING",
+        )
+        return {
+            "status": "success",
+            "cancelled_count": updated_count,
+            "message": f"{updated_count} indexation(s) en cours annulée(s).",
+        }
 
     async def retry_history_item(self, item_id: str) -> bool:
-        """Relance manuellement la conversion (.md) et l'indexation d'un fichier (en erreur ou déjà traité)."""
-        history = self.get_history(limit=500)
+        """Relance manuellement la conversion (.md) et l'indexation d'un fichier (en erreur, annulé ou déjà traité)."""
+        history = self.get_history(limit=2000)
         target = None
         for h in history:
             if h.get("id") == item_id:
@@ -1105,20 +1336,29 @@ class WatcherService:
             self._update_history_item(item_id, target)
             return False
 
+        self._cancelled_task_ids.discard(item_id)
         target["old_albert_document_id"] = target.get("albert_document_id")
         target["status"] = "processing"
         target["progress_step"] = "Régénération & Ré-indexation..."
         target["error_message"] = None
         target["started_at"] = datetime.datetime.now().isoformat()
+        target["completed_at"] = None
         self._update_history_item(item_id, target)
 
         stat = os.stat(file_path)
         file_key = (os.path.normcase(os.path.normpath(file_path)), int(stat.st_mtime), stat.st_size)
         self._active_file_keys.add(file_key)
         self._active_task_ids.add(item_id)
+        self._active_item_meta[item_id] = {
+            "file_key": file_key,
+            "watcher_id": target.get("watcher_id"),
+            "collection_id": str(target.get("collection_id")),
+            "filename": target.get("filename"),
+        }
 
         # Relancer en tâche d'arrière-plan
-        asyncio.create_task(self._process_file_worker(target, file_key))
+        task = asyncio.create_task(self._process_file_worker(target, file_key))
+        self._active_tasks[item_id] = task
         return True
 
 # Instance singleton du WatcherService

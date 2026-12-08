@@ -178,7 +178,7 @@ Permet de piloter les collections Albert API et les documents qu'elles contienne
 
 - **Filtrage par visibilité** : `private` (par défaut), `public` ou `all`.
 - **Création** d'une nouvelle collection (`name`, `description`, `visibility`) ou **liaison manuelle** d'une collection existante via son ID/nom.
-- **Consultation des documents** d'une collection (fusion des données distantes Albert API et des métadonnées locales).
+- **Consultation des documents** d'une collection (fusion des données distantes Albert API et des métadonnées locales), avec **badge de version applicative** (`App 2027.1`, etc.) affiché à côté du nom de document, **recherche rapide** et **pagination** (`10 / 20 / 50 / 100` documents par page).
 - **Actions sur un document** :
   - **Aperçu Markdown** : visualisation du fichier `.md` converti.
   - **Inspection des chunks** : affichage des morceaux vectorisés tels que stockés dans Albert API.
@@ -234,10 +234,15 @@ Service asynchrone démarré automatiquement avec le serveur (jusqu'à **2 conve
   - **Anti-rescan inter-répertoires** : maintient une empreinte logique `(nom_normalisé, taille)` des fichiers déjà synchronisés afin d'éviter tout re-téléchargement ou ré-indexation inutile d'un fichier identique présent dans un autre dossier de version.
 - Synchronisation planifiée configurable de `1` à `1440` minutes (`sync_interval_minutes`, défaut `15`), téléchargement incrémental dans `storage/sharepoint_sync/` puis conversion `.md` et indexation automatique.
 
-#### Pilotage & Suivi temps réel
+#### Pilotage, Pagination & Annulation d'indexation
 
 - Activation / mise en pause (`toggle`) d'un watcher, scan manuel immédiat (`scan-now`) ou régénération forcée (`force=true`).
-- Journal d'historique temps réel filtrable par statut (`processing`, `completed`, `error`), consultation du Markdown généré, relance unitaire (`retry`) ou purge de l'historique.
+- **Version applicative** : extraite automatiquement depuis les dossiers de version (`2027.1`, `v2027.2`, etc.), propagée dans le YAML Front-Matter / en-tête Markdown, dans `documents_meta.json`, et affichée sous forme de badge (`App 2027.1`) directement à côté du nom du document dans l'historique Watchers et dans la modale des documents de collection.
+- **Historique paginé & filtrable** (`GET /api/v1/watchers/history/paged`) : filtres par statut (`Tous`, `Traités`, `En cours`, `Annulés`, `Erreurs`), recherche rapide (nom de document, version applicative, collection) et pagination configurable (`10 / 20 / 50 / 100` par page).
+- **Annulation d'indexation en cours** :
+  - **Unitaire** (`POST /api/v1/watchers/history/{item_id}/cancel`) : bouton **Annuler** sur chaque document en statut `En cours`, qui annule la tâche asynchrone et passe l'élément au statut `Annulé` (sans ré-ingestion automatique au prochain cycle ; relançable via `Regénérer`).
+  - **Massive** (`POST /api/v1/watchers/cancel-all`) : bouton **Annuler en cours (N)** permettant d'interrompre immédiatement toutes les indexations actives ainsi que les synchronisations SharePoint en cours.
+- Consultation du Markdown généré, relance unitaire (`retry`) ou purge de l'historique.
 
 ### 4.5 Onglet « Sandbox RAG & Reranking »
 
@@ -355,9 +360,12 @@ Préfixe API par défaut : `/api/v1`. La spécification OpenAPI interactive est 
 | `POST` | `/api/v1/watchers/scan-now` | Lance un scan immédiat (`?force=true`, `?watcher_id=...`, `?collection_id=...`) |
 | `POST` | `/api/v1/watchers/{watcher_id}/rescan` | Force la re-conversion/ré-indexation d'un watcher spécifique |
 | `POST` | `/api/v1/watchers/{watcher_id}/sync` | Déclenche une synchronisation SharePoint immédiate pour un watcher |
+| `POST` | `/api/v1/watchers/cancel-all` | Annule massivement toutes les indexations en cours et synchronisations SharePoint actives (`?watcher_id=...&collection_id=...`) |
 | `GET` | `/api/v1/watchers/history` | Journal de suivi des fichiers détectés (`?status=...&collection_id=...&limit=...`) |
+| `GET` | `/api/v1/watchers/history/paged` | Historique paginé et filtrable (`?status=...&collection_id=...&search=...&page=1&page_size=20`) |
 | `GET` | `/api/v1/watchers/history/{item_id}/markdown` | Récupère le `.md` généré pour une entrée d'historique |
-| `POST` | `/api/v1/watchers/history/{item_id}/retry` | Relance la conversion et l'indexation d'un fichier en erreur ou existant |
+| `POST` | `/api/v1/watchers/history/{item_id}/cancel` | Annule l'indexation en cours d'un document spécifique |
+| `POST` | `/api/v1/watchers/history/{item_id}/retry` | Relance la conversion et l'indexation d'un fichier en erreur, annulé ou existant |
 | `DELETE` | `/api/v1/watchers/history/{item_id}` | Supprime une entrée d'historique (permet son re-scan) |
 | `DELETE` | `/api/v1/watchers/history` | Purge l'intégralité de l'historique d'ingestion |
 
