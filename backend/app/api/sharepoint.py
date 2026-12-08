@@ -53,7 +53,8 @@ class SharePointSimulateRequest(BaseModel):
     recursive: bool = Field(True, description="Parcourir les sous-dossiers")
     deep: bool = Field(False, description="False = 1er niveau uniquement (rapide), True = parcours complet de tous les sous-dossiers et fichiers")
     filter_pattern: Optional[str] = Field("*", description="Filtre sur le nom de fichier")
-    min_version_folder: Optional[str] = Field("", description="Seuil de version min. des répertoires (ex: 2027.0)")
+    min_version_folder: Optional[str] = Field("", description="Seuil de version min. des répertoires (ex: 2024, 2024.3, 2027.0)")
+    included_folders: Optional[List[str]] = Field(default_factory=list, description="Noms de répertoires de 1er niveau supplémentaires à inclure explicitement")
     max_versions_per_doc: Optional[int] = Field(3, ge=0, le=50, description="Nombre max de versions récentes par document")
     api_mode: Optional[str] = None
     tenant_id: Optional[str] = None
@@ -145,13 +146,16 @@ async def simulate_sharepoint_scan(payload: SharePointSimulateRequest, request: 
     overrides = payload.model_dump(
         exclude={
             "site_url", "drive_name", "folder_path", "recursive", "deep",
-            "filter_pattern", "min_version_folder", "max_versions_per_doc",
+            "filter_pattern", "min_version_folder", "included_folders", "max_versions_per_doc",
         },
         exclude_none=True,
     )
     creds = sharepoint_client.resolve_credentials(overrides)
     min_ver_raw = (payload.min_version_folder or "").strip()
     min_ver = sharepoint_client.parse_min_version_threshold(min_ver_raw)
+    included_list = [str(n).strip() for n in (payload.included_folders or []) if str(n).strip()]
+    included_set = {n.lower() for n in included_list}
+    has_top_filter = (min_ver is not None) or bool(included_set)
     filter_pattern = (payload.filter_pattern or "*").strip() or "*"
     max_versions = payload.max_versions_per_doc if payload.max_versions_per_doc is not None else 3
 
@@ -176,34 +180,45 @@ async def simulate_sharepoint_scan(payload: SharePointSimulateRequest, request: 
         retained_top_folders: List[Dict[str, Any]] = []
         ignored_top_folders: List[Dict[str, Any]] = []
 
-        if min_ver is not None:
+        if has_top_filter:
             for f in top_folders:
                 fname = f.get("name", "")
                 vt = sharepoint_client.parse_version_folder(fname)
-                if vt is not None and sharepoint_client.compare_version_tuples(vt, min_ver) >= 0:
+                in_manual = fname.strip().lower() in included_set
+                matches_ver = (
+                    min_ver is not None
+                    and vt is not None
+                    and sharepoint_client.compare_version_tuples(vt, min_ver) >= 0
+                )
+                if matches_ver or in_manual:
                     retained_top_folders.append({
                         "name": fname,
                         "path": f.get("path", fname),
-                        "version": list(vt),
+                        "version": list(vt) if vt else [],
+                        "manual": in_manual and not matches_ver,
+                        "matches_version": matches_ver,
                         "child_count": f.get("child_count", 0),
                     })
                 else:
-                    reason = (
-                        f"version < {min_ver_raw}" if vt is not None else "hors motif de version"
-                    )
+                    if min_ver is not None:
+                        reason = f"version < {min_ver_raw}" if vt is not None else "hors motif de version"
+                    else:
+                        reason = "non sélectionné"
                     ignored_top_folders.append({
                         "name": fname,
                         "path": f.get("path", fname),
                         "reason": reason,
                         "child_count": f.get("child_count", 0),
                     })
-            retained_top_folders.sort(key=lambda x: tuple(x["version"]), reverse=True)
+            retained_top_folders.sort(key=lambda x: tuple(x.get("version") or []), reverse=True)
         else:
             for f in top_folders:
                 if payload.recursive:
                     retained_top_folders.append({
                         "name": f.get("name", ""),
                         "path": f.get("path", ""),
+                        "manual": False,
+                        "matches_version": False,
                         "child_count": f.get("child_count", 0),
                     })
                 else:
@@ -224,9 +239,10 @@ async def simulate_sharepoint_scan(payload: SharePointSimulateRequest, request: 
                 "drive_name": drive.get("name", ""),
                 "folder_path": payload.folder_path or "",
                 "min_version_folder": min_ver_raw,
+                "included_folders": included_list,
                 "max_versions_per_doc": max_versions,
                 "root_files_count": root_files_count,
-                "root_files_ignored": root_files_count if min_ver is not None else 0,
+                "root_files_ignored": root_files_count if has_top_filter else 0,
                 "retained_top_folders": retained_top_folders,
                 "ignored_top_folders": ignored_top_folders,
                 "scanned_directories": [],
@@ -248,6 +264,7 @@ async def simulate_sharepoint_scan(payload: SharePointSimulateRequest, request: 
             recursive=payload.recursive,
             site_base_url=site_base_url,
             min_version_folder=min_ver_raw or None,
+            included_folders=included_list or None,
         )
 
         if await request.is_disconnected():

@@ -1986,16 +1986,23 @@
                     <div id="w-sp-browser-list" class="max-h-36 overflow-y-auto custom-scrollbar space-y-1 text-xs"></div>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-950/60 border border-slate-800 rounded-xl p-3">
-                    <div>
-                        <label class="block text-xs font-medium text-slate-300 mb-1">Version min. des répertoires (ex: 2027.0)</label>
-                        <input type="text" id="w-sp-min-version" class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-mono" placeholder="ex: 2027.0 (vide = tout scanner)">
-                        <p class="text-[10px] text-slate-500 mt-1">Ne scanne que les dossiers de version ≥ seuil (ex: 2027.1, 2027.2…), ignore archive/Globale et fichiers racine.</p>
+                <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Version min. des répertoires (ex: 2024, 2024.3)</label>
+                            <input type="text" id="w-sp-min-version" class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-mono" placeholder="ex: 2024 ou 2024.3 (vide = tout)">
+                            <p class="text-[10px] text-slate-500 mt-1">Gère les noms avec texte (ex: <code>2024.2.x.x Matisse 1.2</code>, <code>2024.x</code>, <code>2024.3.5</code>).</p>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Versions récentes conservées / document</label>
+                            <input type="number" id="w-sp-max-versions" value="3" min="0" max="50" class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-mono">
+                            <p class="text-[10px] text-slate-500 mt-1">Défaut : 3 dernières versions par document (0 = illimité). Anti-rescan auto actif.</p>
+                        </div>
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-slate-300 mb-1">Versions récentes conservées / document</label>
-                        <input type="number" id="w-sp-max-versions" value="3" min="0" max="50" class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-mono">
-                        <p class="text-[10px] text-slate-500 mt-1">Défaut : 3 dernières versions par document (pour comparatif) ; 0 = illimité. Anti-rescan auto actif.</p>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Autres répertoires à inclure par nom (optionnel, séparés par virgule)</label>
+                        <input type="text" id="w-sp-included-folders" class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-mono" placeholder="ex: Globale, 2023.4_Ref (ou cliquez sur + dans Simuler 1er niveau)">
+                        <p class="text-[10px] text-slate-500 mt-1">Astuce : lancez <strong>Simuler (1er niveau)</strong> puis cliquez directement sur un dossier ignoré pour l'ajouter ici.</p>
                     </div>
                 </div>
 
@@ -4362,7 +4369,7 @@
                                     📂 ${sp.drive_name || 'Documents'} / ${sp.remote_folder_path || '(racine)'}
                                 </p>
                                 <div class="flex items-center justify-between gap-2 text-[10px] text-slate-400 pt-0.5 flex-wrap">
-                                    <span>Sync auto: <strong class="text-slate-200">${sp.sync_interval_minutes || 15} min</strong> · Dernière: ${lastSyncTxt}${sp.min_version_folder ? ` · <strong class="text-cyan-300">≥ ${sp.min_version_folder}</strong>` : ''}${sp.max_versions_per_doc ? ` · Top ${sp.max_versions_per_doc} ver.` : ''}</span>
+                                    <span>Sync auto: <strong class="text-slate-200">${sp.sync_interval_minutes || 15} min</strong> · Dernière: ${lastSyncTxt}${sp.min_version_folder ? ` · <strong class="text-cyan-300">≥ ${sp.min_version_folder}</strong>` : ''}${Array.isArray(sp.included_folders) && sp.included_folders.length ? ` · <strong class="text-emerald-400">+${sp.included_folders.length} rep.</strong>` : ''}${sp.max_versions_per_doc ? ` · Top ${sp.max_versions_per_doc} ver.` : ''}</span>
                                     ${spStatusPill}
                                 </div>
                                 ${syncStatus === 'error' && w.last_sync_error ? `<p class="text-[10px] text-rose-400 bg-rose-950/30 border border-rose-900/40 rounded-lg px-2 py-1 line-clamp-2" title="${(w.last_sync_error || '').replace(/"/g, '&quot;')}">${w.last_sync_error}</p>` : ''}
@@ -4904,6 +4911,7 @@
             document.getElementById('w-sp-filter').value = '*';
             document.getElementById('w-sp-interval').value = '15';
             document.getElementById('w-sp-min-version').value = '';
+            document.getElementById('w-sp-included-folders').value = '';
             document.getElementById('w-sp-max-versions').value = '3';
             document.getElementById('w-sp-recursive').checked = true;
             document.getElementById('w-sp-tenant-id').value = '';
@@ -4960,6 +4968,7 @@
                 document.getElementById('w-sp-filter').value = w.filter_pattern || '*';
                 document.getElementById('w-sp-interval').value = String(sp.sync_interval_minutes || 15);
                 document.getElementById('w-sp-min-version').value = sp.min_version_folder || '';
+                document.getElementById('w-sp-included-folders').value = Array.isArray(sp.included_folders) ? sp.included_folders.join(', ') : '';
                 document.getElementById('w-sp-max-versions').value = String(sp.max_versions_per_doc !== undefined && sp.max_versions_per_doc !== null ? sp.max_versions_per_doc : 3);
                 document.getElementById('w-sp-recursive').checked = w.recursive !== false;
                 document.getElementById('w-sp-tenant-id').value = sp.tenant_id || '';
@@ -5086,6 +5095,27 @@
             }
         }
 
+        function _getIncludedFoldersFromInput() {
+            const raw = (document.getElementById('w-sp-included-folders')?.value || '').trim();
+            if (!raw) return [];
+            return raw.split(',').map(s => s.trim()).filter(Boolean);
+        }
+
+        function toggleSharePointIncludedFolder(folderName) {
+            const name = String(folderName || '').trim();
+            if (!name) return;
+            const list = _getIncludedFoldersFromInput();
+            const idx = list.findIndex(x => x.toLowerCase() === name.toLowerCase());
+            if (idx >= 0) {
+                list.splice(idx, 1);
+            } else {
+                list.push(name);
+            }
+            const input = document.getElementById('w-sp-included-folders');
+            if (input) input.value = list.join(', ');
+            simulateSharePointWatcherModal(false);
+        }
+
         let spSimulationAbortController = null;
 
         function stopSharePointSimulation(silent = false) {
@@ -5144,6 +5174,7 @@
                 deep: Boolean(deep),
                 filter_pattern: document.getElementById('w-sp-filter').value.trim() || '*',
                 min_version_folder: document.getElementById('w-sp-min-version').value.trim(),
+                included_folders: _getIncludedFoldersFromInput(),
                 max_versions_per_doc: Math.max(0, parseInt(document.getElementById('w-sp-max-versions').value || '3', 10) || 0),
             };
             const spMode = document.getElementById('w-sp-api-mode').value.trim();
@@ -5177,11 +5208,20 @@
                 const scannedDirs = data.scanned_directories || [];
 
                 const retainedPills = retainedTop.length > 0
-                    ? retainedTop.map(f => `<span class="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono text-[10px]">✓ ${esc(f.name)}${f.child_count ? ` (${f.child_count})` : ''}</span>`).join('')
+                    ? retainedTop.map(f => {
+                        const safeJsName = String(f.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                        const removeBtn = f.manual
+                            ? ` <button type="button" onclick="toggleSharePointIncludedFolder('${safeJsName}')" class="ml-1 text-emerald-300 hover:text-rose-400 font-bold" title="Retirer de la sélection manuelle">×</button>`
+                            : '';
+                        return `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono text-[10px]">✓ ${esc(f.name)}${f.child_count ? ` (${f.child_count})` : ''}${f.manual ? ' · manuel' : ''}${removeBtn}</span>`;
+                    }).join('')
                     : '<span class="text-[11px] text-slate-500">Aucun sous-dossier retenu au 1er niveau</span>';
 
                 const ignoredPills = ignoredTop.length > 0
-                    ? ignoredTop.map(f => `<span class="px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 border border-slate-700 font-mono text-[10px] line-through" title="${esc(f.reason)}">✕ ${esc(f.name)}</span>`).join('')
+                    ? ignoredTop.map(f => {
+                        const safeJsName = String(f.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                        return `<button type="button" onclick="toggleSharePointIncludedFolder('${safeJsName}')" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800 hover:bg-emerald-600/20 text-slate-400 hover:text-emerald-300 border border-slate-700 hover:border-emerald-500/30 font-mono text-[10px] transition" title="${esc(f.reason)} — Cliquer pour inclure ce répertoire"><span class="line-through">${esc(f.name)}</span> <span class="font-bold text-emerald-400">+</span></button>`;
+                    }).join('')
                     : '';
 
                 if (data.mode === 'top_level') {
@@ -5435,6 +5475,7 @@
                         remote_folder_path: document.getElementById('w-sp-remote-folder').value.trim(),
                         sync_interval_minutes: parseInt(document.getElementById('w-sp-interval').value || '15', 10) || 15,
                         min_version_folder: document.getElementById('w-sp-min-version').value.trim(),
+                        included_folders: _getIncludedFoldersFromInput(),
                         max_versions_per_doc: Math.max(0, parseInt(document.getElementById('w-sp-max-versions').value || '3', 10) || 0),
                         tenant_id: document.getElementById('w-sp-tenant-id').value.trim(),
                         client_id: document.getElementById('w-sp-client-id').value.trim(),

@@ -329,6 +329,14 @@ class WatcherService:
             if max_versions_per_doc < 0:
                 max_versions_per_doc = 0
 
+            raw_included = sp_in.get("included_folders") or []
+            if isinstance(raw_included, str):
+                included_folders = [x.strip() for x in raw_included.split(",") if x.strip()]
+            elif isinstance(raw_included, list):
+                included_folders = [str(x).strip() for x in raw_included if str(x).strip()]
+            else:
+                included_folders = []
+
             cleaned_sp_cfg = {
                 "api_mode": cleaned_mode,
                 "site_url": site_url,
@@ -336,6 +344,7 @@ class WatcherService:
                 "remote_folder_path": (sp_in.get("remote_folder_path") or "").strip().strip("/"),
                 "sync_interval_minutes": sync_interval,
                 "min_version_folder": (sp_in.get("min_version_folder") or "").strip(),
+                "included_folders": included_folders,
                 "max_versions_per_doc": max_versions_per_doc,
                 "tenant_id": (sp_in.get("tenant_id") or "").strip(),
                 "client_id": (sp_in.get("client_id") or "").strip(),
@@ -835,6 +844,9 @@ class WatcherService:
             site_base_url = site.get("site_base_url") or site.get("web_url")
             log_event("SHAREPOINT", f"📂 [SYNC/{api_mode}] Site '{site['name']}' / Bibliothèque '{drive['name']}' résolus. Parcours de '{remote_folder or '/'}'...")
             min_version_folder = (sp_cfg.get("min_version_folder") or "").strip()
+            included_folders = [
+                str(x).strip() for x in (sp_cfg.get("included_folders") or []) if str(x).strip()
+            ]
             max_versions_per_doc = sp_cfg.get("max_versions_per_doc")
             if max_versions_per_doc is None:
                 max_versions_per_doc = 3
@@ -851,6 +863,7 @@ class WatcherService:
                 recursive=recursive,
                 site_base_url=site_base_url,
                 min_version_folder=min_version_folder or None,
+                included_folders=included_folders or None,
             )
 
             # Filtrer selon extensions supportées et motif

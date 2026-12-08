@@ -763,37 +763,47 @@ class SharePointClient:
     @staticmethod
     def parse_version_folder(name: str) -> Optional[Tuple[int, ...]]:
         """
-        Extrait un tuple numérique comparable depuis un nom de répertoire de version.
+        Extrait un tuple numérique comparable depuis le début d'un nom de répertoire de version.
+        Gère les suffixes textuels et les segments multiples (.x / .*).
         Exemples :
-          '2027.1'   -> (2027, 1)
-          '2027.10'  -> (2027, 10)
-          '2026.x'   -> (2026, 0)
-          'v2027.2'  -> (2027, 2)
-          'archive'  -> None
-          'Globale'  -> None
-          '01 - DAG' -> None
+          '2024.2.x.x Matisse 1.2' -> (2024, 2, 0, 0)
+          '2024.x'                 -> (2024, 0)
+          '2024.3.5'               -> (2024, 3, 5)
+          '2027.1'                 -> (2027, 1)
+          '2027.10'                -> (2027, 10)
+          '2024'                   -> (2024, 0)
+          'v2027.2 - Livraison'    -> (2027, 2)
+          'archive'                -> None
+          'Globale'                -> None
+          '01 - DAG'               -> None
         """
         if not name:
             return None
         clean = name.strip()
-        # Accepte un préfixe optionnel 'v' / 'V', suivi d'une année ou majeur.mineur (.x autorisé)
-        m = re.match(r"^[vV]?(\d{2,4})(?:[._-](\d+|[xX*]))(?:[._-](\d+|[xX*]))?$", clean)
-        if not m:
-            # Cas d'une année seule ex: '2027'
-            m_year = re.match(r"^[vV]?(\d{4})$", clean)
-            if m_year:
-                return (int(m_year.group(1)), 0)
-            return None
-        parts: List[int] = [int(m.group(1))]
-        for grp in (m.group(2), m.group(3)):
-            if grp is None:
-                continue
-            parts.append(0 if grp.lower() in {"x", "*"} else int(grp))
-        return tuple(parts)
+        # 1) Version multi-segments en début de nom : ex. '2024.2.x.x Matisse 1.2', '2024.x', '2024.3.5', 'v2027.1'
+        m = re.match(
+            r"^[vV]?(\d{2,4})((?:[._](?:\d+|[xX*]))+)(?=$|[\s_\-/(\[])",
+            clean,
+        )
+        if m:
+            parts: List[int] = [int(m.group(1))]
+            tail = m.group(2)
+            for seg in re.split(r"[._]", tail):
+                if not seg:
+                    continue
+                parts.append(0 if seg.lower() in {"x", "*"} else int(seg))
+            return tuple(parts)
+
+        # 2) Année 4 chiffres seule en début de nom (ex: '2024' ou '2024 Livraison')
+        m_year = re.match(r"^[vV]?(\d{4})(?=$|[\s_\-/(\[])", clean)
+        if m_year:
+            return (int(m_year.group(1)), 0)
+
+        return None
 
     @classmethod
     def parse_min_version_threshold(cls, spec: Optional[str]) -> Optional[Tuple[int, ...]]:
-        """Parse une contrainte utilisateur comme '2027.0', '2027.*', '>=2027.0', '2027'."""
+        """Parse une contrainte utilisateur comme '2024', '2024.3', '2027.0', '2027.*', '>=2024.3'."""
         if not spec:
             return None
         cleaned = re.sub(r"^[><=\s]+", "", str(spec).strip())
@@ -817,17 +827,23 @@ class SharePointClient:
         recursive: bool = True,
         site_base_url: Optional[str] = None,
         min_version_folder: Optional[str] = None,
+        included_folders: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Liste les fichiers d'un répertoire SharePoint (lecture seule, avec récursion optionnelle).
-        Si `min_version_folder` est renseigné (ex: '2027.0' ou '2027.*'), seuls les sous-dossiers
-        de premier niveau correspondant à une version >= seuil sont parcourus (les fichiers racine,
-        anciens répertoires de version et dossiers non-versionnés comme 'archive'/'Globale' sont ignorés).
+        Si `min_version_folder` (ex: '2024', '2024.3') et/ou `included_folders` (noms explicites)
+        sont renseignés, seuls les sous-dossiers de premier niveau correspondants sont parcourus.
         """
         results: List[Dict[str, Any]] = []
         base_folder = unquote((folder_path or "").strip()).strip("/")
         mode = self.normalize_api_mode(creds.get("api_mode"))
         min_ver = self.parse_min_version_threshold(min_version_folder)
+        included_set = {
+            str(n).strip().lower()
+            for n in (included_folders or [])
+            if str(n).strip()
+        }
+        has_top_filter = (min_ver is not None) or bool(included_set)
 
         if mode == "rest":
             if not site_base_url:
@@ -843,8 +859,8 @@ class SharePointClient:
                 version_folder_tuple: Tuple[int, ...] = (),
             ):
                 enc = self._encode_sp_decoded_url(current_server_rel)
-                # Si filtrage par version de répertoire actif, on ignore les fichiers en vrac à la racine (depth == 0)
-                if not (min_ver is not None and depth == 0):
+                # Si filtrage de 1er niveau actif, on ignore les fichiers en vrac à la racine (depth == 0)
+                if not (has_top_filter and depth == 0):
                     files_data = await self._rest_get(
                         creds,
                         site_base_url,
@@ -874,7 +890,7 @@ class SharePointClient:
                             "version_folder_tuple": list(version_folder_tuple),
                         })
 
-                if recursive or (min_ver is not None and depth == 0):
+                if recursive or (has_top_filter and depth == 0):
                     folders_data = await self._rest_get(
                         creds,
                         site_base_url,
@@ -886,21 +902,27 @@ class SharePointClient:
                         if (sub.get("Name") or "") and (sub.get("Name") or "").lower() != "forms"
                     ]
 
-                    if min_ver is not None and depth == 0:
+                    if has_top_filter and depth == 0:
                         kept_subs = []
                         skipped_names = []
                         for sub in raw_subs:
                             sub_name = sub.get("Name") or ""
                             v_tuple = self.parse_version_folder(sub_name)
-                            if v_tuple is not None and self.compare_version_tuples(v_tuple, min_ver) >= 0:
-                                kept_subs.append((v_tuple, sub))
+                            in_manual = sub_name.strip().lower() in included_set
+                            matches_ver = (
+                                min_ver is not None
+                                and v_tuple is not None
+                                and self.compare_version_tuples(v_tuple, min_ver) >= 0
+                            )
+                            if matches_ver or in_manual:
+                                kept_subs.append((v_tuple or (), sub))
                             else:
                                 skipped_names.append(sub_name)
                         # Parcourir de la version la plus récente vers la plus ancienne
                         kept_subs.sort(key=lambda x: x[0], reverse=True)
                         log_event(
                             "SHAREPOINT",
-                            f"🔎 [FILTRE VERSION >= {min_version_folder}] Répertoires retenus : "
+                            f"🔎 [FILTRE RÉPERTOIRES] Répertoires retenus : "
                             f"{[s.get('Name') for _, s in kept_subs]} | Ignorés : {skipped_names}"
                         )
                         for v_tuple, sub in kept_subs:
@@ -937,7 +959,7 @@ class SharePointClient:
                 all_items.extend(data.get("value", []))
                 next_url = data.get("@odata.nextLink")
 
-            if min_ver is not None and depth == 0:
+            if has_top_filter and depth == 0:
                 kept_subs = []
                 skipped_names = []
                 for item in all_items:
@@ -945,14 +967,20 @@ class SharePointClient:
                     if not name or "folder" not in item:
                         continue
                     v_tuple = self.parse_version_folder(name)
-                    if v_tuple is not None and self.compare_version_tuples(v_tuple, min_ver) >= 0:
-                        kept_subs.append((v_tuple, item))
+                    in_manual = name.strip().lower() in included_set
+                    matches_ver = (
+                        min_ver is not None
+                        and v_tuple is not None
+                        and self.compare_version_tuples(v_tuple, min_ver) >= 0
+                    )
+                    if matches_ver or in_manual:
+                        kept_subs.append((v_tuple or (), item))
                     else:
                         skipped_names.append(name)
                 kept_subs.sort(key=lambda x: x[0], reverse=True)
                 log_event(
                     "SHAREPOINT",
-                    f"🔎 [FILTRE VERSION >= {min_version_folder}] Répertoires retenus : "
+                    f"🔎 [FILTRE RÉPERTOIRES] Répertoires retenus : "
                     f"{[i.get('name') for _, i in kept_subs]} | Ignorés : {skipped_names}"
                 )
                 for v_tuple, item in kept_subs:
