@@ -23,6 +23,15 @@ logger = logging.getLogger("albert_admin")
 
 import datetime
 LOG_HISTORY: List[dict] = []
+SERVER_STARTED_AT: str = datetime.datetime.now().strftime("%d/%m/%Y à %H:%M:%S")
+
+# Compteurs exacts de la session en cours (sans double-comptage ni plafond à 200 logs)
+SESSION_METRICS: dict = {
+    "vision_24b_calls": 0,
+    "reranker_calls": 0,
+    "albert_api_requests": 0,
+    "errors_count": 0,
+}
 
 def log_event(category: str, message: str, level: str = "INFO"):
     formatted_msg = f"[{category}] {message}"
@@ -38,7 +47,17 @@ def log_event(category: str, message: str, level: str = "INFO"):
         # Fallback si l'encodage de la console hôte bloque
         clean_msg = formatted_msg.encode("ascii", "ignore").decode("ascii")
         logger.info(clean_msg)
-        
+
+    # Incrémenter uniquement sur le démarrage réel d'un appel (évite le double-comptage requête + réponse)
+    if level == "ERROR":
+        SESSION_METRICS["errors_count"] += 1
+    if category == "LLM-VISION" and "Analyse image" in message:
+        SESSION_METRICS["vision_24b_calls"] += 1
+    elif category == "LLM-RERANK" and ("Requête" in message or "Rerank" in message or "🚀" in message or "📡" in message):
+        SESSION_METRICS["reranker_calls"] += 1
+    elif category == "ALBERT-API" and ("Requête" in message or "Indexation" in message):
+        SESSION_METRICS["albert_api_requests"] += 1
+
     LOG_HISTORY.append({
         "timestamp": timestamp,
         "category": category,
@@ -47,6 +66,13 @@ def log_event(category: str, message: str, level: str = "INFO"):
     })
     if len(LOG_HISTORY) > 200:
         LOG_HISTORY.pop(0)
+
+def get_session_metrics() -> dict:
+    return {
+        **SESSION_METRICS,
+        "server_started_at": SERVER_STARTED_AT,
+        "recent_logs_count": len(LOG_HISTORY),
+    }
 
 USER_USAGE_STATS: dict = {}
 

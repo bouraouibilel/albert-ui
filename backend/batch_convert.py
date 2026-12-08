@@ -13,7 +13,7 @@ from app.services.albert_client import albert_client
 from app.core.config import settings
 from app.core.logger import log_event
 
-SUPPORTED_EXTENSIONS = {'.pdf', '.docx', '.doc', '.xlsx', '.xls', '.html', '.htm', '.txt', '.md'}
+SUPPORTED_EXTENSIONS = {'.pdf', '.docx', '.doc', '.pptx', '.ppt', '.xlsx', '.xls', '.html', '.htm', '.txt', '.md'}
 
 async def process_file(file_path: Path, collection_name: str, output_dir: Path, ingest: bool = False):
     filename = file_path.name

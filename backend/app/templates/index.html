@@ -20,9 +20,71 @@
         }
     </script>
     <style>
+        /* --- ERGONOMIE & ACCESSIBILITE GLOBALE (TOUS THEMES) --- */
         .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
         .custom-scrollbar::-webkit-scrollbar-track { background: #0f172a; }
         .custom-scrollbar::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+
+        button:not(:disabled) {
+            cursor: pointer;
+            transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1),
+                        color 150ms cubic-bezier(0.2, 0, 0, 1),
+                        border-color 150ms cubic-bezier(0.2, 0, 0, 1),
+                        box-shadow 150ms cubic-bezier(0.2, 0, 0, 1),
+                        transform 100ms ease;
+        }
+        button:not(:disabled):active {
+            transform: scale(0.985);
+        }
+        button:disabled {
+            cursor: not-allowed;
+            opacity: 0.5;
+        }
+        button:focus-visible,
+        input:focus-visible,
+        select:focus-visible,
+        textarea:focus-visible,
+        summary:focus-visible {
+            outline: none !important;
+            box-shadow: 0 0 0 2px #0f172a, 0 0 0 4px #38bdf8 !important;
+        }
+        html[data-theme="official"] button:focus-visible,
+        html[data-theme="official"] input:focus-visible,
+        html[data-theme="official"] select:focus-visible,
+        html[data-theme="official"] textarea:focus-visible,
+        html[data-theme="official"] summary:focus-visible,
+        html[data-theme="light"] button:focus-visible,
+        html[data-theme="light"] input:focus-visible,
+        html[data-theme="light"] select:focus-visible,
+        html[data-theme="light"] textarea:focus-visible,
+        html[data-theme="light"] summary:focus-visible {
+            box-shadow: var(--focus-ring, 0 0 0 2px #ffffff, 0 0 0 4px #0e7490) !important;
+        }
+
+        /* Dropzone active drag state */
+        #dropzone.dropzone-active {
+            border-color: #2563eb !important;
+            background-color: rgba(37, 99, 235, 0.12) !important;
+            transform: scale(1.01);
+        }
+        html[data-theme="official"] #dropzone.dropzone-active,
+        html[data-theme="light"] #dropzone.dropzone-active {
+            border-color: #14285a !important;
+            background-color: #e8edf7 !important;
+        }
+
+        /* Lisibilite amelioree des boutons inactifs sur themes sombres */
+        html[data-theme="dark"] nav button.text-slate-400,
+        html[data-theme="midnight"] nav button.text-slate-400,
+        html[data-theme="emerald"] nav button.text-slate-400 {
+            color: #cbd5e1;
+        }
+        html[data-theme="dark"] nav button.text-slate-400:hover,
+        html[data-theme="midnight"] nav button.text-slate-400:hover,
+        html[data-theme="emerald"] nav button.text-slate-400:hover {
+            background-color: rgba(255, 255, 255, 0.08);
+            color: #ffffff;
+        }
 
         /* --- CHARTE OFFICIELLE / THEME CLAIR (LIGHT #F8FAFC & #14285A) --- */
         html[data-theme="official"], html[data-theme="light"],
@@ -33,13 +95,15 @@
         html[data-theme="official"] header, html[data-theme="light"] header {
             background-color: #ffffff !important;
             border-color: #cbd5e1 !important;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
         }
         html[data-theme="official"] .header-title-text, html[data-theme="light"] .header-title-text {
             color: #14285a !important;
             background: none !important;
             -webkit-text-fill-color: initial !important;
         }
+
+        /* Surfaces & Containers */
         html[data-theme="official"] .bg-slate-950,
         html[data-theme="official"] .bg-slate-950\/60,
         html[data-theme="official"] .bg-slate-950\/70,
@@ -55,15 +119,19 @@
         html[data-theme="official"] .bg-slate-900,
         html[data-theme="official"] .bg-slate-900\/80,
         html[data-theme="official"] .bg-slate-900\/90,
+        html[data-theme="official"] .bg-slate-900\/70,
+        html[data-theme="official"] .bg-slate-900\/60,
         html[data-theme="official"] .bg-slate-900\/40,
         html[data-theme="light"] .bg-slate-900,
         html[data-theme="light"] .bg-slate-900\/80,
         html[data-theme="light"] .bg-slate-900\/90,
+        html[data-theme="light"] .bg-slate-900\/70,
+        html[data-theme="light"] .bg-slate-900\/60,
         html[data-theme="light"] .bg-slate-900\/40 {
             background-color: #ffffff !important;
             border-color: #cbd5e1 !important;
             color: #0f172a !important;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
         }
 
         /* Banner Gradients in Official & Light Modes */
@@ -80,152 +148,27 @@
             color: #0f172a !important;
         }
 
+        /* Borders */
         html[data-theme="official"] .border-slate-800,
         html[data-theme="official"] .border-slate-800\/60,
         html[data-theme="official"] .border-slate-800\/80,
         html[data-theme="official"] .border-slate-700,
+        html[data-theme="official"] .border-slate-700\/60,
         html[data-theme="official"] .border-blue-900\/40,
         html[data-theme="light"] .border-slate-800,
         html[data-theme="light"] .border-slate-800\/60,
         html[data-theme="light"] .border-slate-800\/80,
         html[data-theme="light"] .border-slate-700,
+        html[data-theme="light"] .border-slate-700\/60,
         html[data-theme="light"] .border-blue-900\/40 {
             border-color: #cbd5e1 !important;
         }
-
-        /* Buttons Primary #14285A */
-        html[data-theme="official"] button.bg-blue-600,
-        html[data-theme="official"] button.bg-indigo-600,
-        html[data-theme="official"] .bg-blue-600,
-        html[data-theme="official"] .bg-indigo-600,
-        html[data-theme="light"] button.bg-blue-600,
-        html[data-theme="light"] button.bg-indigo-600,
-        html[data-theme="light"] .bg-blue-600,
-        html[data-theme="light"] .bg-indigo-600 {
-            background-color: #14285a !important;
-            color: #ffffff !important;
-        }
-        html[data-theme="official"] button.bg-blue-600:hover,
-        html[data-theme="official"] button.bg-indigo-600:hover,
-        html[data-theme="official"] .bg-blue-600:hover,
-        html[data-theme="official"] .bg-indigo-600:hover,
-        html[data-theme="light"] button.bg-blue-600:hover,
-        html[data-theme="light"] button.bg-indigo-600:hover,
-        html[data-theme="light"] .bg-blue-600:hover,
-        html[data-theme="light"] .bg-indigo-600:hover {
-            background-color: #0f1f47 !important;
-            color: #ffffff !important;
+        html[data-theme="official"] .divide-slate-800\/60 > :not([hidden]) ~ :not([hidden]),
+        html[data-theme="light"] .divide-slate-800\/60 > :not([hidden]) ~ :not([hidden]) {
+            border-color: #e2e8f0 !important;
         }
 
-        /* Buttons Success #15803D */
-        html[data-theme="official"] .bg-emerald-600,
-        html[data-theme="light"] .bg-emerald-600 {
-            background-color: #15803d !important;
-            color: #ffffff !important;
-        }
-        html[data-theme="official"] .bg-emerald-600:hover,
-        html[data-theme="light"] .bg-emerald-600:hover {
-            background-color: #166534 !important;
-            color: #ffffff !important;
-        }
-
-        /* Secondary Buttons in Light/Official */
-        html[data-theme="official"] .bg-slate-800,
-        html[data-theme="official"] .bg-slate-800\/80,
-        html[data-theme="light"] .bg-slate-800,
-        html[data-theme="light"] .bg-slate-800\/80 {
-            background-color: #e2e8f0 !important;
-            color: #0f172a !important;
-            border-color: #cbd5e1 !important;
-        }
-        html[data-theme="official"] .bg-slate-800:hover,
-        html[data-theme="official"] .hover\:bg-slate-800:hover,
-        html[data-theme="official"] .hover\:bg-slate-700:hover,
-        html[data-theme="light"] .bg-slate-800:hover,
-        html[data-theme="light"] .hover\:bg-slate-800:hover,
-        html[data-theme="light"] .hover\:bg-slate-700:hover {
-            background-color: #cbd5e1 !important;
-            color: #0f172a !important;
-        }
-
-        /* Soft Badge & Action Backgrounds */
-        html[data-theme="official"] .bg-blue-600\/20,
-        html[data-theme="official"] .bg-blue-950,
-        html[data-theme="official"] .bg-blue-950\/60,
-        html[data-theme="light"] .bg-blue-600\/20,
-        html[data-theme="light"] .bg-blue-950,
-        html[data-theme="light"] .bg-blue-950\/60 {
-            background-color: #e8edf7 !important;
-            color: #14285a !important;
-            border-color: #cbd5e1 !important;
-        }
-        html[data-theme="official"] .bg-indigo-600\/20,
-        html[data-theme="official"] .bg-indigo-500\/10,
-        html[data-theme="official"] .bg-indigo-950,
-        html[data-theme="official"] .bg-indigo-950\/50,
-        html[data-theme="official"] .bg-indigo-900,
-        html[data-theme="light"] .bg-indigo-600\/20,
-        html[data-theme="light"] .bg-indigo-500\/10,
-        html[data-theme="light"] .bg-indigo-950,
-        html[data-theme="light"] .bg-indigo-950\/50,
-        html[data-theme="light"] .bg-indigo-900 {
-            background-color: #e0f2fe !important;
-            color: #0e7490 !important;
-            border-color: #bae6fd !important;
-        }
-        html[data-theme="official"] .bg-emerald-600\/20,
-        html[data-theme="official"] .bg-emerald-500\/10,
-        html[data-theme="official"] .bg-emerald-950,
-        html[data-theme="official"] .bg-emerald-950\/50,
-        html[data-theme="light"] .bg-emerald-600\/20,
-        html[data-theme="light"] .bg-emerald-500\/10,
-        html[data-theme="light"] .bg-emerald-950,
-        html[data-theme="light"] .bg-emerald-950\/50 {
-            background-color: #dcfce7 !important;
-            color: #15803d !important;
-            border-color: #86efac !important;
-        }
-        html[data-theme="official"] .border-indigo-800,
-        html[data-theme="official"] .border-indigo-800\/60,
-        html[data-theme="official"] .border-indigo-800\/40,
-        html[data-theme="official"] .border-indigo-500\/30,
-        html[data-theme="light"] .border-indigo-800,
-        html[data-theme="light"] .border-indigo-800\/60,
-        html[data-theme="light"] .border-indigo-800\/40,
-        html[data-theme="light"] .border-indigo-500\/30 {
-            border-color: #bae6fd !important;
-        }
-        html[data-theme="official"] .bg-rose-950\/40,
-        html[data-theme="official"] .bg-rose-500\/10,
-        html[data-theme="light"] .bg-rose-950\/40,
-        html[data-theme="light"] .bg-rose-500\/10 {
-            background-color: #fee2e2 !important;
-            color: #b91c1c !important;
-            border-color: #fca5a5 !important;
-        }
-        html[data-theme="official"] .bg-amber-950\/40,
-        html[data-theme="official"] .bg-amber-500\/10,
-        html[data-theme="light"] .bg-amber-950\/40,
-        html[data-theme="light"] .bg-amber-500\/10 {
-            background-color: #fef3c7 !important;
-            color: #92400e !important;
-            border-color: #fde68a !important;
-        }
-
-        /* Nav Buttons */
-        html[data-theme="official"] nav button, html[data-theme="light"] nav button {
-            color: #334155 !important;
-        }
-        html[data-theme="official"] nav button:hover, html[data-theme="light"] nav button:hover {
-            color: #0f172a !important;
-            background-color: #cbd5e1 !important;
-        }
-        html[data-theme="official"] nav button.bg-blue-600, html[data-theme="light"] nav button.bg-blue-600 {
-            background-color: #14285a !important;
-            color: #ffffff !important;
-        }
-
-        /* Typography & Text High Contrast */
+        /* Typography & Text High Contrast (Placed BEFORE button overrides so buttons always win) */
         html[data-theme="official"] .text-white, html[data-theme="light"] .text-white { color: #0f172a !important; }
         html[data-theme="official"] .text-slate-100,
         html[data-theme="official"] .text-slate-200,
@@ -249,6 +192,16 @@
         html[data-theme="official"] .text-blue-300, html[data-theme="light"] .text-blue-300 {
             color: #14285a !important;
         }
+        html[data-theme="official"] .text-cyan-200, html[data-theme="light"] .text-cyan-200,
+        html[data-theme="official"] .text-cyan-300, html[data-theme="light"] .text-cyan-300,
+        html[data-theme="official"] .text-cyan-400, html[data-theme="light"] .text-cyan-400 {
+            color: #0e7490 !important;
+        }
+        html[data-theme="official"] .text-amber-200, html[data-theme="light"] .text-amber-200,
+        html[data-theme="official"] .text-amber-300, html[data-theme="light"] .text-amber-300,
+        html[data-theme="official"] .text-amber-400, html[data-theme="light"] .text-amber-400 {
+            color: #92400e !important;
+        }
         html[data-theme="official"] .text-emerald-400, html[data-theme="light"] .text-emerald-400,
         html[data-theme="official"] .text-emerald-300, html[data-theme="light"] .text-emerald-300 {
             color: #15803d !important;
@@ -262,6 +215,317 @@
             color: #b91c1c !important;
         }
 
+        /* Hover text contrast fixes in Official & Light (prevents invisible white-on-white hover!) */
+        html[data-theme="official"] .hover\:text-white:hover,
+        html[data-theme="light"] .hover\:text-white:hover {
+            color: #0f172a !important;
+        }
+        html[data-theme="official"] .hover\:text-blue-300:hover,
+        html[data-theme="light"] .hover\:text-blue-300:hover {
+            color: #14285a !important;
+        }
+        html[data-theme="official"] .hover\:text-cyan-300:hover,
+        html[data-theme="light"] .hover\:text-cyan-300:hover {
+            color: #0e7490 !important;
+        }
+        html[data-theme="official"] .hover\:text-amber-300:hover,
+        html[data-theme="light"] .hover\:text-amber-300:hover {
+            color: #78350f !important;
+        }
+        html[data-theme="official"] .hover\:text-rose-300:hover,
+        html[data-theme="official"] .hover\:text-rose-400:hover,
+        html[data-theme="light"] .hover\:text-rose-300:hover,
+        html[data-theme="light"] .hover\:text-rose-400:hover {
+            color: #991b1b !important;
+        }
+
+        /* Secondary & Neutral Buttons in Light/Official */
+        html[data-theme="official"] .bg-slate-800,
+        html[data-theme="official"] .bg-slate-800\/80,
+        html[data-theme="light"] .bg-slate-800,
+        html[data-theme="light"] .bg-slate-800\/80 {
+            background-color: #e2e8f0 !important;
+            color: #0f172a !important;
+            border-color: #cbd5e1 !important;
+        }
+        html[data-theme="official"] .bg-slate-800:hover,
+        html[data-theme="official"] .hover\:bg-slate-800:hover,
+        html[data-theme="official"] .hover\:bg-slate-800\/60:hover,
+        html[data-theme="official"] .hover\:bg-slate-700:hover,
+        html[data-theme="light"] .bg-slate-800:hover,
+        html[data-theme="light"] .hover\:bg-slate-800:hover,
+        html[data-theme="light"] .hover\:bg-slate-800\/60:hover,
+        html[data-theme="light"] .hover\:bg-slate-700:hover {
+            background-color: #cbd5e1 !important;
+            color: #0f172a !important;
+        }
+        html[data-theme="official"] button.text-slate-400:hover,
+        html[data-theme="light"] button.text-slate-400:hover {
+            background-color: #e2e8f0 !important;
+            color: #0f172a !important;
+        }
+
+        /* Soft Tinted Badges & Action Buttons (High Contrast WCAG AA/AAA) */
+        html[data-theme="official"] .bg-blue-600\/20,
+        html[data-theme="official"] .bg-blue-600\/30,
+        html[data-theme="official"] .bg-blue-500\/10,
+        html[data-theme="official"] .bg-blue-950,
+        html[data-theme="official"] .bg-blue-950\/60,
+        html[data-theme="official"] .bg-blue-950\/40,
+        html[data-theme="light"] .bg-blue-600\/20,
+        html[data-theme="light"] .bg-blue-600\/30,
+        html[data-theme="light"] .bg-blue-500\/10,
+        html[data-theme="light"] .bg-blue-950,
+        html[data-theme="light"] .bg-blue-950\/60,
+        html[data-theme="light"] .bg-blue-950\/40 {
+            background-color: #e8edf7 !important;
+            color: #14285a !important;
+            border-color: #bfdbfe !important;
+        }
+        html[data-theme="official"] button.bg-blue-600\/20:hover,
+        html[data-theme="official"] button.bg-blue-600\/30:hover,
+        html[data-theme="light"] button.bg-blue-600\/20:hover,
+        html[data-theme="light"] button.bg-blue-600\/30:hover {
+            background-color: #dbeafe !important;
+            color: #0f1f47 !important;
+        }
+
+        html[data-theme="official"] .bg-indigo-600\/20,
+        html[data-theme="official"] .bg-indigo-500\/10,
+        html[data-theme="official"] .bg-indigo-500\/20,
+        html[data-theme="official"] .bg-indigo-950,
+        html[data-theme="official"] .bg-indigo-950\/50,
+        html[data-theme="official"] .bg-indigo-900,
+        html[data-theme="light"] .bg-indigo-600\/20,
+        html[data-theme="light"] .bg-indigo-500\/10,
+        html[data-theme="light"] .bg-indigo-500\/20,
+        html[data-theme="light"] .bg-indigo-950,
+        html[data-theme="light"] .bg-indigo-950\/50,
+        html[data-theme="light"] .bg-indigo-900 {
+            background-color: #e0f2fe !important;
+            color: #0e7490 !important;
+            border-color: #bae6fd !important;
+        }
+        html[data-theme="official"] button.bg-indigo-600\/20:hover,
+        html[data-theme="light"] button.bg-indigo-600\/20:hover {
+            background-color: #bae6fd !important;
+            color: #155e75 !important;
+        }
+
+        html[data-theme="official"] .bg-cyan-950,
+        html[data-theme="official"] .bg-cyan-950\/60,
+        html[data-theme="official"] .bg-cyan-950\/30,
+        html[data-theme="official"] .bg-cyan-600\/20,
+        html[data-theme="official"] .bg-cyan-500\/15,
+        html[data-theme="light"] .bg-cyan-950,
+        html[data-theme="light"] .bg-cyan-950\/60,
+        html[data-theme="light"] .bg-cyan-950\/30,
+        html[data-theme="light"] .bg-cyan-600\/20,
+        html[data-theme="light"] .bg-cyan-500\/15 {
+            background-color: #e0f2fe !important;
+            color: #0e7490 !important;
+            border-color: #7dd3fc !important;
+        }
+        html[data-theme="official"] button.bg-cyan-950:hover,
+        html[data-theme="official"] button.bg-cyan-950\/60:hover,
+        html[data-theme="official"] button.bg-cyan-600\/20:hover,
+        html[data-theme="light"] button.bg-cyan-950:hover,
+        html[data-theme="light"] button.bg-cyan-950\/60:hover,
+        html[data-theme="light"] button.bg-cyan-600\/20:hover {
+            background-color: #bae6fd !important;
+            color: #155e75 !important;
+        }
+
+        html[data-theme="official"] .bg-emerald-600\/20,
+        html[data-theme="official"] .bg-emerald-500\/10,
+        html[data-theme="official"] .bg-emerald-950,
+        html[data-theme="official"] .bg-emerald-950\/50,
+        html[data-theme="official"] .bg-emerald-950\/40,
+        html[data-theme="light"] .bg-emerald-600\/20,
+        html[data-theme="light"] .bg-emerald-500\/10,
+        html[data-theme="light"] .bg-emerald-950,
+        html[data-theme="light"] .bg-emerald-950\/50,
+        html[data-theme="light"] .bg-emerald-950\/40 {
+            background-color: #dcfce7 !important;
+            color: #15803d !important;
+            border-color: #86efac !important;
+        }
+        html[data-theme="official"] button.bg-emerald-600\/20:hover,
+        html[data-theme="light"] button.bg-emerald-600\/20:hover {
+            background-color: #bbf7d0 !important;
+            color: #166534 !important;
+        }
+
+        html[data-theme="official"] .bg-amber-600\/20,
+        html[data-theme="official"] .bg-amber-950,
+        html[data-theme="official"] .bg-amber-950\/40,
+        html[data-theme="official"] .bg-amber-500\/10,
+        html[data-theme="light"] .bg-amber-600\/20,
+        html[data-theme="light"] .bg-amber-950,
+        html[data-theme="light"] .bg-amber-950\/40,
+        html[data-theme="light"] .bg-amber-500\/10 {
+            background-color: #fef3c7 !important;
+            color: #92400e !important;
+            border-color: #fcd34d !important;
+        }
+        html[data-theme="official"] button.bg-amber-600\/20:hover,
+        html[data-theme="official"] .hover\:bg-amber-950\/40:hover,
+        html[data-theme="light"] button.bg-amber-600\/20:hover,
+        html[data-theme="light"] .hover\:bg-amber-950\/40:hover {
+            background-color: #fde68a !important;
+            color: #78350f !important;
+        }
+
+        html[data-theme="official"] .bg-rose-950\/60,
+        html[data-theme="official"] .bg-rose-950\/40,
+        html[data-theme="official"] .bg-rose-950\/30,
+        html[data-theme="official"] .bg-rose-500\/10,
+        html[data-theme="official"] .bg-rose-500\/15,
+        html[data-theme="light"] .bg-rose-950\/60,
+        html[data-theme="light"] .bg-rose-950\/40,
+        html[data-theme="light"] .bg-rose-950\/30,
+        html[data-theme="light"] .bg-rose-500\/10,
+        html[data-theme="light"] .bg-rose-500\/15 {
+            background-color: #fee2e2 !important;
+            color: #b91c1c !important;
+            border-color: #fca5a5 !important;
+        }
+        html[data-theme="official"] button.bg-rose-950\/40:hover,
+        html[data-theme="official"] .hover\:bg-rose-950\/40:hover,
+        html[data-theme="official"] .hover\:bg-rose-900\/60:hover,
+        html[data-theme="light"] button.bg-rose-950\/40:hover,
+        html[data-theme="light"] .hover\:bg-rose-950\/40:hover,
+        html[data-theme="light"] .hover\:bg-rose-900\/60:hover {
+            background-color: #fecaca !important;
+            color: #991b1b !important;
+        }
+
+        html[data-theme="official"] .bg-purple-500\/10,
+        html[data-theme="light"] .bg-purple-500\/10 {
+            background-color: #f3e8ff !important;
+            color: #6b21a8 !important;
+            border-color: #d8b4fe !important;
+        }
+
+        html[data-theme="official"] .border-indigo-800,
+        html[data-theme="official"] .border-indigo-800\/60,
+        html[data-theme="official"] .border-indigo-800\/40,
+        html[data-theme="official"] .border-indigo-500\/30,
+        html[data-theme="light"] .border-indigo-800,
+        html[data-theme="light"] .border-indigo-800\/60,
+        html[data-theme="light"] .border-indigo-800\/40,
+        html[data-theme="light"] .border-indigo-500\/30 {
+            border-color: #bae6fd !important;
+        }
+        html[data-theme="official"] .border-cyan-700\/50,
+        html[data-theme="official"] .border-cyan-500\/30,
+        html[data-theme="official"] .border-cyan-500\/35,
+        html[data-theme="official"] .border-cyan-800\/40,
+        html[data-theme="light"] .border-cyan-700\/50,
+        html[data-theme="light"] .border-cyan-500\/30,
+        html[data-theme="light"] .border-cyan-500\/35,
+        html[data-theme="light"] .border-cyan-800\/40 {
+            border-color: #7dd3fc !important;
+        }
+        html[data-theme="official"] .border-amber-500\/30,
+        html[data-theme="official"] .border-amber-800\/50,
+        html[data-theme="official"] .border-amber-800\/60,
+        html[data-theme="light"] .border-amber-500\/30,
+        html[data-theme="light"] .border-amber-800\/50,
+        html[data-theme="light"] .border-amber-800\/60 {
+            border-color: #fcd34d !important;
+        }
+
+        /* Nav Buttons */
+        html[data-theme="official"] nav button, html[data-theme="light"] nav button {
+            color: #334155 !important;
+        }
+        html[data-theme="official"] nav button:hover, html[data-theme="light"] nav button:hover {
+            color: #0f172a !important;
+            background-color: #e2e8f0 !important;
+        }
+
+        /* SOLID COLORED BUTTONS & BRAND MARKS (MUST BE AFTER .text-white SO WHITE TEXT ALWAYS WINS!) */
+        html[data-theme="official"] button.bg-blue-600,
+        html[data-theme="official"] button.bg-indigo-600,
+        html[data-theme="official"] .bg-blue-600.text-white,
+        html[data-theme="official"] .bg-indigo-600.text-white,
+        html[data-theme="official"] nav button.bg-blue-600,
+        html[data-theme="light"] button.bg-blue-600,
+        html[data-theme="light"] button.bg-indigo-600,
+        html[data-theme="light"] .bg-blue-600.text-white,
+        html[data-theme="light"] .bg-indigo-600.text-white,
+        html[data-theme="light"] nav button.bg-blue-600 {
+            background-color: #14285a !important;
+            color: #ffffff !important;
+            border-color: #14285a !important;
+        }
+        html[data-theme="official"] button.bg-blue-600:hover,
+        html[data-theme="official"] button.bg-indigo-600:hover,
+        html[data-theme="official"] nav button.bg-blue-600:hover,
+        html[data-theme="light"] button.bg-blue-600:hover,
+        html[data-theme="light"] button.bg-indigo-600:hover,
+        html[data-theme="light"] nav button.bg-blue-600:hover {
+            background-color: #0f1f47 !important;
+            color: #ffffff !important;
+        }
+        html[data-theme="official"] button.bg-blue-600 *,
+        html[data-theme="official"] button.bg-indigo-600 *,
+        html[data-theme="light"] button.bg-blue-600 *,
+        html[data-theme="light"] button.bg-indigo-600 * {
+            color: #ffffff !important;
+        }
+
+        /* Solid Success Buttons (#15803D) */
+        html[data-theme="official"] button.bg-emerald-600,
+        html[data-theme="official"] .bg-emerald-600.text-white,
+        html[data-theme="light"] button.bg-emerald-600,
+        html[data-theme="light"] .bg-emerald-600.text-white {
+            background-color: #15803d !important;
+            color: #ffffff !important;
+            border-color: #15803d !important;
+        }
+        html[data-theme="official"] button.bg-emerald-600:hover,
+        html[data-theme="official"] .bg-emerald-600.text-white:hover,
+        html[data-theme="light"] button.bg-emerald-600:hover,
+        html[data-theme="light"] .bg-emerald-600.text-white:hover {
+            background-color: #166534 !important;
+            color: #ffffff !important;
+        }
+        html[data-theme="official"] button.bg-emerald-600 *,
+        html[data-theme="light"] button.bg-emerald-600 * {
+            color: #ffffff !important;
+        }
+
+        /* Solid Cyan / SharePoint Primary Buttons (#0E7490) */
+        html[data-theme="official"] button.bg-cyan-600,
+        html[data-theme="official"] .bg-cyan-600.text-white,
+        html[data-theme="light"] button.bg-cyan-600,
+        html[data-theme="light"] .bg-cyan-600.text-white {
+            background-color: #0e7490 !important;
+            color: #ffffff !important;
+            border-color: #0e7490 !important;
+        }
+        html[data-theme="official"] button.bg-cyan-600:hover,
+        html[data-theme="official"] .bg-cyan-600.text-white:hover,
+        html[data-theme="light"] button.bg-cyan-600:hover,
+        html[data-theme="light"] .bg-cyan-600.text-white:hover {
+            background-color: #155e75 !important;
+            color: #ffffff !important;
+        }
+        html[data-theme="official"] button.bg-cyan-600 *,
+        html[data-theme="light"] button.bg-cyan-600 * {
+            color: #ffffff !important;
+        }
+
+        /* Brand Logo Badge & Solid Counter Pills */
+        html[data-theme="official"] .bg-gradient-to-tr.text-white,
+        html[data-theme="light"] .bg-gradient-to-tr.text-white,
+        html[data-theme="official"] .bg-blue-500.text-white,
+        html[data-theme="light"] .bg-blue-500.text-white {
+            color: #ffffff !important;
+        }
+
         /* Form Inputs & Controls */
         html[data-theme="official"] textarea,
         html[data-theme="official"] input,
@@ -272,6 +536,10 @@
             background-color: #ffffff !important;
             border-color: #cbd5e1 !important;
             color: #0f172a !important;
+        }
+        html[data-theme="official"] ::placeholder,
+        html[data-theme="light"] ::placeholder {
+            color: #94a3b8 !important;
         }
 
         /* Dropdown Menu & Modals */
@@ -292,7 +560,7 @@
         }
         html[data-theme="official"] .fixed.inset-0,
         html[data-theme="light"] .fixed.inset-0 {
-            background-color: rgba(15, 23, 42, 0.4) !important;
+            background-color: rgba(15, 23, 42, 0.45) !important;
         }
         html[data-theme="official"] #view-login,
         html[data-theme="light"] #view-login {
@@ -406,10 +674,10 @@
     <div id="view-login" class="fixed inset-0 bg-slate-950 z-50 flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-800 p-8 rounded-2xl w-full max-w-md space-y-6 shadow-2xl relative">
             <div class="text-center space-y-2">
-                <div class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center font-bold text-white text-2xl mx-auto shadow-lg shadow-blue-500/25">
+                <div id="login-brand-logo" class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center font-bold text-white text-2xl mx-auto shadow-lg shadow-blue-500/25">
                     A
                 </div>
-                <h2 class="text-2xl font-bold text-white">Administration Albert RAG</h2>
+                <h2 id="login-brand-title" class="text-2xl font-bold text-white">Administration Albert RAG</h2>
                 <p class="text-xs text-slate-400">Authentification requise pour accéder aux services d'administration et aux collections RAG.</p>
             </div>
 
@@ -452,12 +720,12 @@
             <!-- Left Branding -->
             <div class="flex items-center gap-3 w-full md:w-auto justify-between md:justify-start shrink-0">
                 <div class="flex items-center gap-3">
-                    <div class="w-9 h-9 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center font-bold text-white shadow-lg shadow-blue-500/20 shrink-0">
+                    <div id="header-brand-logo" class="w-9 h-9 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center font-bold text-white shadow-lg shadow-blue-500/20 shrink-0 text-sm">
                         A
                     </div>
                     <div>
-                        <h1 class="font-bold text-base sm:text-lg leading-tight text-white header-title-text">Administration Albert RAG</h1>
-                        <p class="text-[11px] sm:text-xs text-blue-400 font-medium">Conversion .md & Gestion des Collections</p>
+                        <h1 id="header-brand-title" class="font-bold text-base sm:text-lg leading-tight text-white header-title-text">Administration Albert RAG</h1>
+                        <p id="header-brand-subtitle" class="text-[11px] sm:text-xs text-blue-400 font-medium">Conversion .md & Gestion des Collections</p>
                     </div>
                 </div>
             </div>
@@ -521,6 +789,11 @@
                         </div>
                     </div>
 
+                    <button onclick="openAppSettingsModal()" class="px-3 py-1.5 sm:py-2 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 text-xs font-semibold rounded-xl transition flex items-center gap-1.5" title="Personnaliser le nom et l'en-tête de l'application">
+                        <i data-lucide="settings" class="w-4 h-4 text-blue-400"></i>
+                        <span class="hidden sm:inline">Paramètres</span>
+                    </button>
+
                     <button onclick="openLogsModal()" class="px-3 py-1.5 sm:py-2 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 text-xs font-semibold rounded-xl transition flex items-center gap-1.5" title="Journal en temps réel des appels LLM et conversions">
                         <i data-lucide="terminal" class="w-4 h-4 text-emerald-400"></i>
                         <span class="hidden sm:inline">Journaux</span>
@@ -541,21 +814,48 @@
 
         <!-- TAB 1: COLLECTIONS -->
         <section id="tab-collections" class="space-y-6">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-6 rounded-2xl">
-                <div>
-                    <h2 class="text-xl font-bold text-white flex items-center gap-2" id="collections-title">
-                        <i data-lucide="lock" class="w-5 h-5 text-blue-400"></i> Collections Privées Albert
-                    </h2>
-                    <p class="text-slate-400 text-sm mt-1" id="collections-subtitle">Gérez vos collections privées destinées à l'indexation vectorielle Albert API et consultables par Open WebUI.</p>
+            <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div>
+                        <h2 class="text-xl font-bold text-white flex items-center gap-2 flex-wrap" id="collections-title">
+                            <i data-lucide="lock" class="w-5 h-5 text-blue-400"></i> Collections Privées Albert
+                        </h2>
+                        <p class="text-slate-400 text-sm mt-1" id="collections-subtitle">Gérez vos collections privées destinées à l'indexation vectorielle Albert API et consultables par Open WebUI.</p>
+                    </div>
+                    <span id="collections-count-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20 shrink-0 self-start">
+                        0 collection
+                    </span>
                 </div>
-                
-                <div class="flex items-center gap-3">
-                    <div class="bg-slate-950 border border-slate-800 p-1 rounded-xl flex items-center gap-1">
-                        <button onclick="filterVisibility('private')" id="filter-btn-private" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white">Privées uniquement</button>
-                        <button onclick="filterVisibility('all')" id="filter-btn-all" class="px-3 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white">Toutes (Publiques + Privées)</button>
+
+                <!-- Barre d'outils : Switch Privées/Publiques + Recherche + Nouvelle Collection -->
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-3 border-t border-slate-800/80">
+                    <div class="flex flex-wrap items-center gap-3 flex-1">
+                        <!-- Switch Privées / Publiques -->
+                        <div class="bg-slate-950 border border-slate-800 p-1 rounded-xl inline-flex items-center gap-1 shrink-0">
+                            <button onclick="filterVisibility('private')" id="filter-btn-private" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white inline-flex items-center gap-1.5 whitespace-nowrap transition">
+                                <i data-lucide="lock" class="w-3.5 h-3.5"></i> Privées
+                            </button>
+                            <button onclick="filterVisibility('public')" id="filter-btn-public" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap transition">
+                                <i data-lucide="globe" class="w-3.5 h-3.5"></i> Publiques (Tableau)
+                            </button>
+                        </div>
+
+                        <!-- Barre & Bouton Recherche Collection -->
+                        <div class="flex items-center gap-1.5 flex-1 min-w-[240px] max-w-md">
+                            <div class="relative flex-1">
+                                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                                <input type="text" id="collections-search-input" oninput="applyCollectionsSearch()" onkeydown="if(event.key==='Enter'){event.preventDefault();applyCollectionsSearch(true);}" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl pl-9 pr-8 py-2 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Rechercher une collection (nom, ID, description)...">
+                                <button type="button" id="btn-clear-collections-search" onclick="clearCollectionsSearch()" aria-label="Effacer la recherche" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5 rounded">
+                                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                            <button type="button" id="btn-search-collections" onclick="applyCollectionsSearch(true)" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 text-xs font-semibold rounded-xl transition inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+                                <i data-lucide="search" class="w-3.5 h-3.5"></i> Rechercher
+                            </button>
+                        </div>
                     </div>
 
-                    <button onclick="openCreateCollectionModal()" class="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-medium text-sm rounded-xl shadow-lg shadow-blue-600/20 transition flex items-center justify-center gap-2">
+                    <button onclick="openCreateCollectionModal()" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs sm:text-sm rounded-xl shadow-md shadow-blue-600/20 transition inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0">
                         <i data-lucide="plus-circle" class="w-4 h-4"></i> Nouvelle Collection
                     </button>
                 </div>
@@ -570,11 +870,29 @@
                 </div>
             </div>
 
-            <!-- Grid Collections -->
+            <!-- Grid Collections Privées -->
             <div id="collections-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 <div class="col-span-full py-12 text-center text-slate-500">
                     <i data-lucide="loader-2" class="w-8 h-8 animate-spin mx-auto text-blue-500 mb-2"></i>
-                    Chargement des collections...
+                    Chargement des collections privées...
+                </div>
+            </div>
+
+            <!-- Tableau dédié aux Collections Publiques (isolé des privées) -->
+            <div id="collections-public-table-wrapper" class="hidden bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                            <i data-lucide="globe" class="w-4 h-4 text-blue-400"></i> Catalogue des Collections Publiques Albert
+                        </h3>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Affichage séparé en lecture seule — ces collections sont exclues de vos statistiques privées.</p>
+                    </div>
+                </div>
+                <div id="collections-public-table-container" class="overflow-x-auto custom-scrollbar">
+                    <div class="py-12 text-center text-slate-500 text-xs">
+                        <i data-lucide="loader-2" class="w-6 h-6 animate-spin mx-auto text-blue-500 mb-2"></i>
+                        Chargement des collections publiques...
+                    </div>
                 </div>
             </div>
         </section>
@@ -875,32 +1193,40 @@
         <!-- TAB 4: DOSSIERS D'ECOUTE & WATCHERS -->
         <section id="tab-watchers" class="space-y-6 hidden">
             <!-- Header & Global Stats -->
-            <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4">
-                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                        <h2 class="text-xl font-bold text-white flex items-center gap-2 flex-wrap">
-                            <i data-lucide="folder-sync" class="w-6 h-6 text-indigo-400"></i> Dossiers d'Écoute & Ingestion Automatique
-                            <span id="watcher-live-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span> Écoute active (2.5s)
-                            </span>
-                        </h2>
-                        <p class="text-slate-400 text-sm mt-1">Surveillez des répertoires locaux ou synchronisez des dossiers SharePoint en lecture seule (un par collection) : chaque document est téléchargé, converti en Markdown (.md) et indexé dans Albert API.</p>
+            <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-5">
+                <!-- Title & Description -->
+                <div class="space-y-1">
+                    <h2 class="text-xl font-bold text-white flex items-center gap-2.5 flex-wrap">
+                        <i data-lucide="folder-sync" class="w-6 h-6 text-indigo-400 shrink-0"></i>
+                        <span>Dossiers d'Écoute & Ingestion Automatique</span>
+                        <span id="watcher-live-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span> Écoute active (2.5s)
+                        </span>
+                    </h2>
+                    <p class="text-slate-400 text-sm">Surveillez des répertoires locaux ou synchronisez des dossiers SharePoint en lecture seule (un par collection) : chaque document est téléchargé, converti en Markdown (.md) et indexé dans Albert API.</p>
+                </div>
+
+                <!-- Barre d'actions horizontale unifiée -->
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-3 border-t border-slate-800/80">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button onclick="openSharePointConfigModal()" id="btn-sp-config" class="px-3.5 py-2 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 hover:text-white font-semibold text-xs rounded-xl border border-cyan-700/50 transition inline-flex items-center gap-2 whitespace-nowrap shadow-sm" title="Configurer l'authentification SharePoint Entra ID par certificat">
+                            <i data-lucide="cloud-cog" class="w-4 h-4 text-cyan-400 shrink-0"></i>
+                            <span>Config SharePoint</span>
+                        </button>
+                        <button onclick="scanWatchersNow(false)" id="btn-scan-now" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white font-semibold text-xs rounded-xl border border-slate-700 transition inline-flex items-center gap-2 whitespace-nowrap shadow-sm" title="Détecter uniquement les nouveaux fichiers">
+                            <i data-lucide="scan" class="w-4 h-4 text-indigo-400 shrink-0"></i>
+                            <span>Scanner Nouveaux</span>
+                        </button>
+                        <button onclick="scanWatchersNow(true)" id="btn-force-rescan-all" class="px-3.5 py-2 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 font-semibold text-xs rounded-xl transition inline-flex items-center gap-2 whitespace-nowrap shadow-sm" title="Forcer la re-conversion .md et la ré-indexation de tous les fichiers des dossiers surveillés">
+                            <i data-lucide="refresh-cw" class="w-4 h-4 shrink-0"></i>
+                            <span>Tout Regénérer & Ré-indexer</span>
+                        </button>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-2.5">
-                        <button onclick="openSharePointConfigModal()" id="btn-sp-config" class="px-3.5 py-2.5 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 hover:text-white font-medium text-xs sm:text-sm rounded-xl border border-cyan-700/50 transition flex items-center gap-2 shadow-sm" title="Configurer l'authentification SharePoint Entra ID par certificat">
-                            <i data-lucide="cloud-cog" class="w-4 h-4 text-cyan-400"></i> Config SharePoint
-                        </button>
-                        <button onclick="scanWatchersNow(false)" id="btn-scan-now" class="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white font-medium text-xs sm:text-sm rounded-xl border border-slate-700 transition flex items-center gap-2 shadow-sm" title="Détecter uniquement les nouveaux fichiers">
-                            <i data-lucide="scan" class="w-4 h-4 text-indigo-400"></i> Scanner Nouveaux
-                        </button>
-                        <button onclick="scanWatchersNow(true)" id="btn-force-rescan-all" class="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs sm:text-sm rounded-xl transition flex items-center gap-2 shadow-sm" title="Forcer la re-conversion .md et la ré-indexation de tous les fichiers des dossiers surveillés">
-                            <i data-lucide="refresh-cw" class="w-4 h-4"></i> Tout Regénérer & Ré-indexer
-                        </button>
-                        <button onclick="openCreateWatcherModal()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs sm:text-sm rounded-xl shadow-lg shadow-indigo-600/20 transition flex items-center justify-center gap-2">
-                            <i data-lucide="folder-plus" class="w-4 h-4"></i> Nouveau Dossier d'Écoute
-                        </button>
-                    </div>
+                    <button onclick="openCreateWatcherModal()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs sm:text-sm rounded-xl shadow-md shadow-indigo-600/20 transition inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0">
+                        <i data-lucide="folder-plus" class="w-4 h-4 shrink-0"></i>
+                        <span>Nouveau Dossier d'Écoute</span>
+                    </button>
                 </div>
 
                 <!-- Stats Badges -->
@@ -995,85 +1321,87 @@
         <!-- TAB 5: STATISTIQUES API & APPLI -->
         <section id="tab-stats" class="space-y-6 hidden">
             <!-- Header Banner -->
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-6 rounded-2xl">
-                <div>
-                    <h2 class="text-xl font-bold text-white flex items-center gap-2">
-                        <i data-lucide="bar-chart-3" class="w-6 h-6 text-indigo-400"></i> Statistiques & Métriques Albert API
-                    </h2>
-                    <p class="text-slate-400 text-sm mt-1">Vue consolidée de vos collections, volumes d'indexation vectorielle, ingesteurs et appels LLM.</p>
+            <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <h2 class="text-xl font-bold text-white flex items-center gap-2 flex-wrap">
+                            <i data-lucide="bar-chart-3" class="w-6 h-6 text-indigo-400"></i>
+                            <span>Statistiques & Métriques</span>
+                            <span id="stats-meta-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                                En attente de chargement...
+                            </span>
+                        </h2>
+                        <p class="text-slate-400 text-sm mt-1">Les métriques <strong class="text-slate-200">Albert API</strong> portent exclusivement sur vos <strong class="text-slate-200">collections privées</strong> (les collections publiques sont exclues). Chaque bloc indique sa source : <strong class="text-slate-200">Albert API</strong>, <strong class="text-slate-200">Disque local</strong> ou <strong class="text-slate-200">Session serveur</strong>.</p>
+                    </div>
+                    <div class="shrink-0">
+                        <button onclick="loadStatisticsOverview(true)" id="btn-refresh-stats" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs sm:text-sm rounded-xl shadow-md shadow-indigo-600/20 transition inline-flex items-center gap-2 whitespace-nowrap">
+                            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                            <span>Actualiser (temps réel)</span>
+                        </button>
+                    </div>
                 </div>
-                <div>
-                    <button onclick="loadStatisticsOverview()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-sm rounded-xl shadow-lg shadow-indigo-600/20 transition flex items-center gap-2">
-                        <i data-lucide="refresh-cw" class="w-4 h-4"></i> Rafraîchir les Statistiques
-                    </button>
+                <div id="stats-api-alert" class="hidden p-3 rounded-xl bg-amber-950/40 border border-amber-800/60 text-amber-300 text-xs flex items-center gap-2">
+                    <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
+                    <span id="stats-api-alert-msg"></span>
                 </div>
             </div>
 
             <!-- Top 4 Summary Cards -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-2">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider">Collections</span>
-                        <div class="p-2 rounded-xl bg-blue-500/10 text-blue-400">
-                            <i data-lucide="folder-kanban" class="w-5 h-5"></i>
-                        </div>
+                <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-2 flex flex-col justify-between">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider">Collections Privées</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">☁️ Privées</span>
                     </div>
-                    <div class="flex items-baseline gap-2">
+                    <div class="flex items-baseline gap-2 pt-1">
                         <span id="overview-stat-collections-total" class="text-2xl font-bold text-white">0</span>
-                        <span class="text-xs text-slate-400">collections</span>
+                        <span class="text-xs text-slate-400">privées actives</span>
                     </div>
-                    <div class="flex items-center gap-2 text-[11px] text-slate-400 pt-1 border-t border-slate-800/60">
-                        <span class="text-emerald-400 font-semibold" id="overview-stat-collections-private">0 Privées</span>
-                        <span>•</span>
-                        <span class="text-blue-400 font-semibold" id="overview-stat-collections-public">0 Publiques</span>
+                    <div class="flex items-center justify-between gap-2 text-[11px] text-slate-400 pt-2 border-t border-slate-800/60">
+                        <span class="text-slate-400" id="overview-stat-collections-public">0 publiques exclues</span>
+                        <button onclick="switchTab('collections'); filterVisibility('public');" class="text-blue-400 hover:underline font-semibold text-[11px]">Voir tableau</button>
                     </div>
                 </div>
 
-                <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-2">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider">Documents Indexés</span>
-                        <div class="p-2 rounded-xl bg-indigo-500/10 text-indigo-400">
-                            <i data-lucide="file-text" class="w-5 h-5"></i>
-                        </div>
+                <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-2 flex flex-col justify-between">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider">Documents (Privés)</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">☁️ Privées</span>
                     </div>
-                    <div class="flex items-baseline gap-2">
+                    <div class="flex items-baseline gap-2 pt-1">
                         <span id="overview-stat-docs-total" class="text-2xl font-bold text-white">0</span>
-                        <span class="text-xs text-slate-400">fichiers</span>
+                        <span class="text-xs text-slate-400">fichiers indexés</span>
                     </div>
-                    <div class="flex items-center gap-2 text-[11px] text-slate-400 pt-1 border-t border-slate-800/60">
-                        <span>Volume: <strong id="overview-stat-docs-size" class="text-indigo-300">0 MB</strong></span>
+                    <div class="flex items-center gap-2 text-[11px] text-slate-400 pt-2 border-t border-slate-800/60">
+                        <span>Volume : <strong id="overview-stat-docs-size" class="text-indigo-300">-</strong></span>
                     </div>
                 </div>
 
-                <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-2">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider">Extraits & Chunks</span>
-                        <div class="p-2 rounded-xl bg-emerald-500/10 text-emerald-400">
-                            <i data-lucide="layers" class="w-5 h-5"></i>
-                        </div>
+                <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-2 flex flex-col justify-between">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider">Extraits / Chunks</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">☁️ Privées</span>
                     </div>
-                    <div class="flex items-baseline gap-2">
+                    <div class="flex items-baseline gap-2 pt-1">
                         <span id="overview-stat-chunks-total" class="text-2xl font-bold text-emerald-400">0</span>
-                        <span class="text-xs text-slate-400">chunks RAG</span>
+                        <span class="text-xs text-slate-400">morceaux RAG</span>
                     </div>
-                    <div class="flex items-center gap-2 text-[11px] text-slate-400 pt-1 border-t border-slate-800/60">
-                        <span>Recherche Vectorielle Albert API</span>
+                    <div class="flex items-center gap-2 text-[11px] text-slate-400 pt-2 border-t border-slate-800/60">
+                        <span id="overview-stat-chunks-note">Blocs vectorisés pour la recherche</span>
                     </div>
                 </div>
 
-                <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-2">
-                    <div class="flex items-center justify-between">
+                <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-2 flex flex-col justify-between">
+                    <div class="flex items-center justify-between gap-2">
                         <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider">Fichiers Markdown</span>
-                        <div class="p-2 rounded-xl bg-purple-500/10 text-purple-400">
-                            <i data-lucide="file-code" class="w-5 h-5"></i>
-                        </div>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">💾 Disque local</span>
                     </div>
-                    <div class="flex items-baseline gap-2">
+                    <div class="flex items-baseline gap-2 pt-1">
                         <span id="overview-stat-md-total" class="text-2xl font-bold text-purple-300">0</span>
-                        <span class="text-xs text-slate-400">convertis</span>
+                        <span class="text-xs text-slate-400">convertis (.md)</span>
                     </div>
-                    <div class="flex items-center gap-2 text-[11px] text-slate-400 pt-1 border-t border-slate-800/60">
-                        <span>Taille locale: <strong id="overview-stat-md-size" class="text-purple-300">0 MB</strong></span>
+                    <div class="flex items-center gap-2 text-[11px] text-slate-400 pt-2 border-t border-slate-800/60">
+                        <span>Taille disque : <strong id="overview-stat-md-size" class="text-purple-300">0 MB</strong></span>
                     </div>
                 </div>
             </div>
@@ -1084,9 +1412,12 @@
                 <div class="space-y-6">
                     <!-- Formats Breakdown Card -->
                     <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4">
-                        <h3 class="text-sm font-bold text-white flex items-center gap-2 border-b border-slate-800 pb-3">
-                            <i data-lucide="pie-chart" class="w-4 h-4 text-indigo-400"></i> Distribution des Formats de Fichiers Indexés
-                        </h3>
+                        <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                                <i data-lucide="pie-chart" class="w-4 h-4 text-indigo-400"></i> Types de Fichiers Indexés
+                            </h3>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">☁️ Albert API</span>
+                        </div>
                         <div id="overview-formats-container" class="space-y-2">
                             <p class="text-xs text-slate-500 text-center py-4">Chargement des données de formats...</p>
                         </div>
@@ -1094,16 +1425,19 @@
 
                     <!-- Watcher Ingestion Summary -->
                     <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4">
-                        <h3 class="text-sm font-bold text-white flex items-center gap-2 border-b border-slate-800 pb-3">
-                            <i data-lucide="folder-sync" class="w-4 h-4 text-indigo-400"></i> État de l'Ingestion Automatique
-                        </h3>
+                        <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                                <i data-lucide="folder-sync" class="w-4 h-4 text-indigo-400"></i> Ingestion Automatique (Watchers)
+                            </h3>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">💾 Disque local</span>
+                        </div>
                         <div class="grid grid-cols-2 gap-3 text-xs">
                             <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
                                 <span class="text-slate-400 block">Dossiers Surveillés</span>
                                 <span id="overview-watch-folders" class="text-base font-bold text-white">0</span>
                             </div>
                             <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
-                                <span class="text-slate-400 block">Fichiers Détectés</span>
+                                <span class="text-slate-400 block">Événements Historique</span>
                                 <span id="overview-watch-detected" class="text-base font-bold text-indigo-400">0</span>
                             </div>
                             <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
@@ -1122,9 +1456,13 @@
                 <div class="space-y-6">
                     <!-- LLM & Reranker Metrics -->
                     <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4">
-                        <h3 class="text-sm font-bold text-white flex items-center gap-2 border-b border-slate-800 pb-3">
-                            <i data-lucide="cpu" class="w-4 h-4 text-indigo-400"></i> Métriques d'Utilisation des Modèles LLM
-                        </h3>
+                        <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-3 flex-wrap">
+                            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                                <i data-lucide="cpu" class="w-4 h-4 text-indigo-400"></i> Activité des Appels IA & API
+                            </h3>
+                            <span id="overview-session-since" class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">⏱️ Session en cours</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 -mt-1">Compteurs réels depuis le dernier démarrage du serveur (remis à zéro au redémarrage).</p>
                         <div class="space-y-3">
                             <div class="flex items-center justify-between bg-slate-950 p-3 rounded-xl border border-slate-800/80">
                                 <div class="flex items-center gap-2.5">
@@ -1133,10 +1471,10 @@
                                     </div>
                                     <div>
                                         <p class="text-xs font-semibold text-white">Vision 24B Multimodal</p>
-                                        <p class="text-[10px] text-slate-400">Analyse et transcription schémas UML / Mermaid</p>
+                                        <p class="text-[10px] text-slate-400">Analyse d'images et schémas UML lors des conversions</p>
                                     </div>
                                 </div>
-                                <span id="overview-llm-vision" class="text-sm font-bold text-indigo-300 font-mono">0 appels</span>
+                                <span id="overview-llm-vision" class="text-sm font-bold text-indigo-300 font-mono">0 appel</span>
                             </div>
 
                             <div class="flex items-center justify-between bg-slate-950 p-3 rounded-xl border border-slate-800/80">
@@ -1146,10 +1484,10 @@
                                     </div>
                                     <div>
                                         <p class="text-xs font-semibold text-white">Cross-Encoder Reranker</p>
-                                        <p class="text-[10px] text-slate-400">Réordonnancement des pertinences RAG (bge-reranker-v2-m3)</p>
+                                        <p class="text-[10px] text-slate-400">Réordonnancement des extraits dans le Bac à Sable RAG</p>
                                     </div>
                                 </div>
-                                <span id="overview-llm-rerank" class="text-sm font-bold text-emerald-300 font-mono">0 appels</span>
+                                <span id="overview-llm-rerank" class="text-sm font-bold text-emerald-300 font-mono">0 appel</span>
                             </div>
 
                             <div class="flex items-center justify-between bg-slate-950 p-3 rounded-xl border border-slate-800/80">
@@ -1158,11 +1496,11 @@
                                         <i data-lucide="server" class="w-4 h-4"></i>
                                     </div>
                                     <div>
-                                        <p class="text-xs font-semibold text-white">Requêtes REST Albert API</p>
-                                        <p class="text-[10px] text-slate-400">Collections, documents & indexations</p>
+                                        <p class="text-xs font-semibold text-white">Appels REST Albert API</p>
+                                        <p class="text-[10px] text-slate-400">Requêtes sortantes (collections, documents, indexations)</p>
                                     </div>
                                 </div>
-                                <span id="overview-api-requests" class="text-sm font-bold text-blue-300 font-mono">0 requêtes</span>
+                                <span id="overview-api-requests" class="text-sm font-bold text-blue-300 font-mono">0 requête</span>
                             </div>
                         </div>
                     </div>
@@ -1188,11 +1526,17 @@
 
             <!-- User Usage Table -->
             <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4">
-                <h3 class="text-sm font-bold text-white flex items-center gap-2 border-b border-slate-800 pb-3">
-                    <i data-lucide="users" class="w-4 h-4 text-indigo-400"></i> Consommation de Requêtes par Utilisateur / Client
-                </h3>
+                <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-3 flex-wrap">
+                    <div>
+                        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                            <i data-lucide="users" class="w-4 h-4 text-indigo-400"></i> Activité par Utilisateur / Client
+                        </h3>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Actions métier réelles uniquement (conversions, recherches RAG, gestion de documents) — les rafraîchissements automatiques sont exclus.</p>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">⏱️ Session serveur</span>
+                </div>
                 <div id="overview-users-usage-container" class="overflow-x-auto custom-scrollbar">
-                    <p class="text-xs text-slate-500 py-4 text-center">Aucune activité utilisateur enregistrée.</p>
+                    <p class="text-xs text-slate-500 py-4 text-center">Aucune action utilisateur enregistrée sur cette session.</p>
                 </div>
             </div>
         </section>
@@ -1213,7 +1557,7 @@
                     <button onclick="fetchLiveLogs()" class="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 rounded-lg flex items-center gap-1.5">
                         <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Rafraîchir
                     </button>
-                    <button onclick="closeLogsModal()" class="text-slate-400 hover:text-white p-1">
+                    <button onclick="closeLogsModal()" aria-label="Fermer" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">
                         <i data-lucide="x" class="w-5 h-5"></i>
                     </button>
                 </div>
@@ -1243,7 +1587,7 @@
                     <button onclick="openComparatorFromDocsModal()" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-xl transition flex items-center gap-1.5 shadow-sm" title="Comparer deux versions d'un document de cette collection">
                         <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> Comparer 2 versions
                     </button>
-                    <button onclick="closeDocsModal()" class="text-slate-400 hover:text-white p-1">
+                    <button onclick="closeDocsModal()" aria-label="Fermer" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">
                         <i data-lucide="x" class="w-5 h-5"></i>
                     </button>
                 </div>
@@ -1268,7 +1612,7 @@
                     </h3>
                     <p class="text-xs text-slate-400 mt-0.5" id="modal-chunks-subtitle">Morceaux de texte découpés et vectorisés dans Albert API.</p>
                 </div>
-                <button onclick="closeChunksModal()" class="text-slate-400 hover:text-white p-1">
+                <button onclick="closeChunksModal()" aria-label="Fermer" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">
                     <i data-lucide="x" class="w-5 h-5"></i>
                 </button>
             </div>
@@ -1322,7 +1666,7 @@
                 <h3 class="text-lg font-bold text-white flex items-center gap-2">
                     <i data-lucide="cloud-cog" class="w-5 h-5 text-cyan-400"></i> Configuration SharePoint (Entra ID / Certificat)
                 </h3>
-                <button onclick="closeSharePointConfigModal()" class="text-slate-400 hover:text-white p-1">
+                <button onclick="closeSharePointConfigModal()" aria-label="Fermer" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">
                     <i data-lucide="x" class="w-5 h-5"></i>
                 </button>
             </div>
@@ -1394,7 +1738,7 @@
                     <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i> Tester la connexion
                 </button>
                 <div class="flex items-center gap-2">
-                    <button onclick="closeSharePointConfigModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white">Annuler</button>
+                    <button onclick="closeSharePointConfigModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white rounded-xl border border-slate-700/60 hover:bg-slate-800 transition">Annuler</button>
                     <button onclick="saveSharePointConfig()" id="btn-sp-save" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold rounded-xl transition">Enregistrer</button>
                 </div>
             </div>
@@ -1405,10 +1749,10 @@
     <div id="modal-create-watcher" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
         <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl w-full max-w-xl space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
             <div class="flex items-center justify-between">
-                <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                <h3 id="modal-watcher-title" class="text-lg font-bold text-white flex items-center gap-2">
                     <i data-lucide="folder-plus" class="w-5 h-5 text-indigo-400"></i> Ajouter un Dossier d'Écoute
                 </h3>
-                <button onclick="closeCreateWatcherModal()" class="text-slate-400 hover:text-white p-1">
+                <button onclick="closeCreateWatcherModal()" aria-label="Fermer" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">
                     <i data-lucide="x" class="w-5 h-5"></i>
                 </button>
             </div>
@@ -1533,8 +1877,60 @@
             </div>
 
             <div class="flex justify-end gap-3 pt-2 border-t border-slate-800">
-                <button onclick="closeCreateWatcherModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white">Annuler</button>
+                <button onclick="closeCreateWatcherModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white rounded-xl border border-slate-700/60 hover:bg-slate-800 transition">Annuler</button>
                 <button onclick="createWatcherSubmit()" id="btn-create-watcher-submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium rounded-xl">Enregistrer & Démarrer l'Écoute</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Paramètres & Personnalisation de l'Application -->
+    <div id="modal-app-settings" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl w-full max-w-lg space-y-5 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                    <i data-lucide="settings" class="w-5 h-5 text-blue-400"></i> Paramètres de l'Application
+                </h3>
+                <button onclick="closeAppSettingsModal()" aria-label="Fermer" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Aperçu en direct de l'en-tête -->
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 flex items-center gap-3">
+                <div id="app-cfg-preview-logo" class="w-9 h-9 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center font-bold text-white text-sm shrink-0">
+                    A
+                </div>
+                <div class="min-w-0">
+                    <p id="app-cfg-preview-name" class="font-bold text-sm text-white truncate">Administration Albert RAG</p>
+                    <p id="app-cfg-preview-subtitle" class="text-[11px] text-blue-400 font-medium truncate">Conversion .md & Gestion des Collections</p>
+                </div>
+            </div>
+
+            <div class="space-y-3.5">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Nom de l'application</label>
+                    <input type="text" id="app-cfg-name" maxlength="120" oninput="updateAppSettingsPreview()" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Ex: Portail RAG Direction">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Sous-titre (optionnel)</label>
+                    <input type="text" id="app-cfg-subtitle" maxlength="180" oninput="updateAppSettingsPreview()" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Ex: Conversion .md & Gestion des Collections">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Monogramme du logo (1 à 4 caractères, optionnel)</label>
+                    <input type="text" id="app-cfg-logo" maxlength="4" oninput="updateAppSettingsPreview()" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-4 py-2.5 text-sm font-mono uppercase focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Laisser vide pour utiliser l'initiale du nom">
+                    <p class="text-[11px] text-slate-500 mt-1">Valeur persistée dans <code class="font-mono">backend/storage/app_settings.json</code> (surcharge <code class="font-mono">APP_NAME</code> dans <code class="font-mono">backend/.env</code>).</p>
+                </div>
+            </div>
+
+            <div id="app-cfg-status" class="hidden rounded-xl p-3 text-xs border"></div>
+
+            <div class="flex justify-end gap-2.5 pt-2 border-t border-slate-800">
+                <button onclick="closeAppSettingsModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white rounded-xl border border-slate-700/60 hover:bg-slate-800 transition">Annuler</button>
+                <button onclick="saveAppSettings()" id="btn-app-cfg-save" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-xl transition flex items-center gap-1.5">
+                    <i data-lucide="save" class="w-3.5 h-3.5"></i> Enregistrer
+                </button>
             </div>
         </div>
     </div>
@@ -1565,7 +1961,7 @@
             </div>
 
             <div class="flex justify-end gap-3 pt-2">
-                <button onclick="closeCreateCollectionModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white">Annuler</button>
+                <button onclick="closeCreateCollectionModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white rounded-xl border border-slate-700/60 hover:bg-slate-800 transition">Annuler</button>
                 <button onclick="createCollection()" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-xl">Enregistrer la Collection</button>
             </div>
         </div>
@@ -1582,11 +1978,208 @@
         document.addEventListener("DOMContentLoaded", async () => {
             const savedTheme = localStorage.getItem('albert_rag_theme') || 'official';
             setTheme(savedTheme);
+            if (window.__APP_BRANDING__) {
+                applyAppBranding(window.__APP_BRANDING__);
+            }
+            loadAppBranding();
+            initErgonomicEnhancements();
             lucide.createIcons();
             
             // Vérification de la session d'authentification
             await checkAuthSession();
         });
+
+        let currentAppBranding = {
+            app_name: "Administration Albert RAG",
+            app_subtitle: "Conversion .md & Gestion des Collections",
+            app_logo_text: "",
+            effective_logo_text: "A"
+        };
+
+        function applyAppBranding(branding) {
+            if (!branding || typeof branding !== 'object') return;
+            const name = (branding.app_name || "Administration Albert RAG").trim();
+            const subtitle = (branding.app_subtitle !== undefined && branding.app_subtitle !== null)
+                ? String(branding.app_subtitle).trim()
+                : "";
+            const rawLogo = (branding.app_logo_text || "").trim();
+            const logo = (branding.effective_logo_text || rawLogo || (name[0] || "A")).slice(0, 4).toUpperCase();
+
+            currentAppBranding = {
+                app_name: name,
+                app_subtitle: subtitle,
+                app_logo_text: rawLogo,
+                effective_logo_text: logo
+            };
+
+            document.title = subtitle ? `${name} - ${subtitle}` : name;
+
+            const hTitle = document.getElementById('header-brand-title');
+            const hSub = document.getElementById('header-brand-subtitle');
+            const hLogo = document.getElementById('header-brand-logo');
+            const lTitle = document.getElementById('login-brand-title');
+            const lLogo = document.getElementById('login-brand-logo');
+
+            if (hTitle) hTitle.textContent = name;
+            if (hSub) {
+                hSub.textContent = subtitle;
+                hSub.classList.toggle('hidden', !subtitle);
+            }
+            if (hLogo) hLogo.textContent = logo;
+            if (lTitle) lTitle.textContent = name;
+            if (lLogo) lLogo.textContent = logo;
+        }
+
+        async function loadAppBranding() {
+            try {
+                const res = await fetch(`${API_BASE}/settings`);
+                if (res.ok) {
+                    const data = await res.json();
+                    applyAppBranding(data);
+                }
+            } catch (e) {}
+        }
+
+        function openAppSettingsModal() {
+            document.getElementById('modal-app-settings').classList.remove('hidden');
+            document.getElementById('app-cfg-name').value = currentAppBranding.app_name || "";
+            document.getElementById('app-cfg-subtitle').value = currentAppBranding.app_subtitle || "";
+            document.getElementById('app-cfg-logo').value = currentAppBranding.app_logo_text || "";
+            document.getElementById('app-cfg-status').classList.add('hidden');
+            updateAppSettingsPreview();
+            lucide.createIcons();
+        }
+
+        function closeAppSettingsModal() {
+            document.getElementById('modal-app-settings').classList.add('hidden');
+        }
+
+        function updateAppSettingsPreview() {
+            const name = (document.getElementById('app-cfg-name').value || "").trim() || "Administration Albert RAG";
+            const subtitle = (document.getElementById('app-cfg-subtitle').value || "").trim();
+            const rawLogo = (document.getElementById('app-cfg-logo').value || "").trim();
+            const logo = (rawLogo || name[0] || "A").slice(0, 4).toUpperCase();
+
+            document.getElementById('app-cfg-preview-name').textContent = name;
+            const subEl = document.getElementById('app-cfg-preview-subtitle');
+            subEl.textContent = subtitle;
+            subEl.classList.toggle('hidden', !subtitle);
+            document.getElementById('app-cfg-preview-logo').textContent = logo;
+        }
+
+        async function saveAppSettings() {
+            const name = document.getElementById('app-cfg-name').value.trim();
+            const subtitle = document.getElementById('app-cfg-subtitle').value.trim();
+            const logoText = document.getElementById('app-cfg-logo').value.trim();
+            const statusBox = document.getElementById('app-cfg-status');
+
+            if (!name) {
+                statusBox.className = 'rounded-xl p-3 text-xs border bg-rose-950/40 border-rose-700/50 text-rose-300';
+                statusBox.textContent = "Le nom de l'application ne peut pas être vide.";
+                statusBox.classList.remove('hidden');
+                return;
+            }
+
+            const btn = document.getElementById('btn-app-cfg-save');
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Enregistrement...';
+            lucide.createIcons();
+
+            try {
+                const res = await fetch(`${API_BASE}/settings`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        app_name: name,
+                        app_subtitle: subtitle,
+                        app_logo_text: logoText
+                    })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+
+                applyAppBranding(data);
+                statusBox.className = 'rounded-xl p-3 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
+                statusBox.textContent = "✅ Nom de l'application mis à jour.";
+                statusBox.classList.remove('hidden');
+                setTimeout(() => closeAppSettingsModal(), 650);
+            } catch (err) {
+                statusBox.className = 'rounded-xl p-3 text-xs border bg-rose-950/40 border-rose-700/50 text-rose-300';
+                statusBox.textContent = `❌ Erreur : ${err.message}`;
+                statusBox.classList.remove('hidden');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+                lucide.createIcons();
+            }
+        }
+
+        function initErgonomicEnhancements() {
+            // 1. Fermer la modale active ou le menu thème avec la touche Échap
+            const modalClosers = [
+                ['modal-markdown-viewer', closeMarkdownViewerModal],
+                ['modal-chunks', closeChunksModal],
+                ['modal-docs', closeDocsModal],
+                ['modal-sharepoint-config', closeSharePointConfigModal],
+                ['modal-create-watcher', closeCreateWatcherModal],
+                ['modal-app-settings', closeAppSettingsModal],
+                ['modal-collection', closeCreateCollectionModal],
+                ['modal-logs', closeLogsModal]
+            ];
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key !== 'Escape') return;
+                const dropdown = document.getElementById('theme-dropdown-menu');
+                if (dropdown && !dropdown.classList.contains('hidden')) {
+                    dropdown.classList.add('hidden');
+                    return;
+                }
+                for (const [id, closeFn] of modalClosers) {
+                    const el = document.getElementById(id);
+                    if (el && !el.classList.contains('hidden')) {
+                        closeFn();
+                        break;
+                    }
+                }
+            });
+
+            // 2. Fermer les modales en cliquant sur l'arrière-plan (backdrop)
+            for (const [id, closeFn] of modalClosers) {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.addEventListener('click', (e) => {
+                        if (e.target === el) closeFn();
+                    });
+                }
+            }
+
+            // 3. Glisser-déposer fonctionnel sur la zone de dépôt du Studio .MD
+            const dropzone = document.getElementById('dropzone');
+            const fileInput = document.getElementById('file-input');
+            if (dropzone && fileInput) {
+                ['dragenter', 'dragover'].forEach(evtName => {
+                    dropzone.addEventListener(evtName, (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        dropzone.classList.add('dropzone-active');
+                    });
+                });
+                ['dragleave', 'drop'].forEach(evtName => {
+                    dropzone.addEventListener(evtName, (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        dropzone.classList.remove('dropzone-active');
+                    });
+                });
+                dropzone.addEventListener('drop', (e) => {
+                    const files = e.dataTransfer && e.dataTransfer.files;
+                    if (files && files.length > 0) {
+                        handleFileSelect({ target: { files } });
+                    }
+                });
+            }
+        }
 
         // --- GESTION DE L'AUTHENTIFICATION ---
         async function checkAuthSession() {
@@ -1717,7 +2310,7 @@
                 try {
                     mermaid.initialize({
                         startOnLoad: false,
-                        theme: activeTheme === 'light' ? 'default' : 'dark',
+                        theme: (activeTheme === 'light' || activeTheme === 'official') ? 'default' : 'dark',
                         securityLevel: 'loose'
                     });
                 } catch (e) {}
@@ -1741,13 +2334,13 @@
                 const el = document.getElementById(`tab-${t}`);
                 if (el) el.classList.add('hidden');
                 const btn = document.getElementById(`tab-btn-${t}`);
-                if (btn) btn.className = "px-4 py-2 text-sm font-medium rounded-lg text-slate-400 hover:text-white transition-all flex items-center gap-2 relative";
+                if (btn) btn.className = "px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-medium rounded-lg text-slate-400 hover:text-white transition-all flex items-center gap-1.5 sm:gap-2 shrink-0 relative whitespace-nowrap";
             });
 
             const currentSection = document.getElementById(`tab-${tabId}`);
             if (currentSection) currentSection.classList.remove('hidden');
             const activeBtn = document.getElementById(`tab-btn-${tabId}`);
-            if (activeBtn) activeBtn.className = "px-4 py-2 text-sm font-medium rounded-lg transition-all bg-blue-600 text-white shadow-sm flex items-center gap-2 relative";
+            if (activeBtn) activeBtn.className = "px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-medium rounded-lg transition-all bg-blue-600 text-white shadow-sm flex items-center gap-1.5 sm:gap-2 shrink-0 relative whitespace-nowrap";
             
             if (tabId === 'converter' || tabId === 'sandbox' || tabId === 'watchers') {
                 populateCollectionDropdowns();
@@ -1763,21 +2356,66 @@
             lucide.createIcons();
         }
 
-        async function loadStatisticsOverview() {
-            try {
-                const res = await fetch(`${API_BASE}/stats/overview`);
-                if (!res.ok) return;
-                const data = await res.json();
+        async function loadStatisticsOverview(forceRefresh = false) {
+            const btn = document.getElementById('btn-refresh-stats');
+            const badge = document.getElementById('stats-meta-badge');
+            const alertBox = document.getElementById('stats-api-alert');
+            const alertMsg = document.getElementById('stats-api-alert-msg');
 
-                // 1. Collections
-                document.getElementById('overview-stat-collections-total').innerText = data.collections.total || 0;
-                document.getElementById('overview-stat-collections-private').innerText = `${data.collections.private || 0} Privées`;
-                document.getElementById('overview-stat-collections-public').innerText = `${data.collections.public || 0} Publiques`;
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> <span>Chargement...</span>';
+                lucide.createIcons();
+            }
+            if (badge) {
+                badge.textContent = forceRefresh ? 'Actualisation en cours...' : 'Chargement...';
+            }
+
+            try {
+                const url = forceRefresh ? `${API_BASE}/stats/overview?refresh=true` : `${API_BASE}/stats/overview`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                const meta = data.meta || {};
+
+                if (badge) {
+                    const cacheLabel = meta.from_cache ? `cache ${meta.cache_ttl_seconds || 30}s` : `temps réel`;
+                    badge.textContent = `Actualisé à ${meta.fetched_at || '-'} (${meta.load_time_ms ?? 0} ms · ${cacheLabel})`;
+                }
+
+                if (alertBox && alertMsg) {
+                    if (data.api_error) {
+                        alertMsg.textContent = `Albert API : ${data.api_error}. Les statistiques locales restent affichées.`;
+                        alertBox.classList.remove('hidden');
+                    } else if (meta.documents_capped) {
+                        alertMsg.textContent = "Affichage basé sur les 100 premiers documents retournés par Albert API (limite de pagination de l'API).";
+                        alertBox.classList.remove('hidden');
+                    } else {
+                        alertBox.classList.add('hidden');
+                    }
+                }
+
+                // 1. Collections (Focus strict sur les privées ; publiques affichées à part)
+                document.getElementById('overview-stat-collections-total').innerText = data.collections.private || 0;
+                const pubCount = data.collections.public || 0;
+                const pubEl = document.getElementById('overview-stat-collections-public');
+                if (pubEl) pubEl.innerText = `${pubCount} publique${pubCount > 1 ? 's' : ''} exclue${pubCount > 1 ? 's' : ''}`;
 
                 // 2. Documents
-                document.getElementById('overview-stat-docs-total').innerText = data.documents.total || 0;
-                document.getElementById('overview-stat-docs-size').innerText = `${data.documents.total_size_mb || 0} MB`;
-                document.getElementById('overview-stat-chunks-total').innerText = data.documents.estimated_chunks || 0;
+                const totalDocs = data.documents.total || 0;
+                const totalBytes = data.documents.total_size_bytes || 0;
+                const totalChunks = data.documents.estimated_chunks || 0;
+                document.getElementById('overview-stat-docs-total').innerText = totalDocs;
+                document.getElementById('overview-stat-docs-size').innerText = totalBytes > 0
+                    ? `${data.documents.total_size_mb} MB`
+                    : (totalDocs > 0 ? 'Non communiqué par l\'API' : '0 MB');
+                document.getElementById('overview-stat-chunks-total').innerText = totalChunks;
+                const chunksNote = document.getElementById('overview-stat-chunks-note');
+                if (chunksNote) {
+                    chunksNote.innerText = (totalChunks === 0 && totalDocs > 0)
+                        ? "Détail disponible dans chaque collection"
+                        : "Blocs vectorisés pour la recherche";
+                }
 
                 // 3. Local MD
                 document.getElementById('overview-stat-md-total').innerText = data.local_storage.converted_md_files || 0;
@@ -1789,11 +2427,11 @@
                 const fmtEntries = Object.entries(formats);
 
                 if (fmtEntries.length === 0) {
-                    fmtContainer.innerHTML = '<p class="text-xs text-slate-500 py-3 text-center">Aucun document indexé pour le moment.</p>';
+                    fmtContainer.innerHTML = '<p class="text-xs text-slate-500 py-3 text-center">Aucun document indexé détecté via l\'API.</p>';
                 } else {
-                    const totalDocs = data.documents.total || 1;
+                    const denom = fmtEntries.reduce((acc, [, c]) => acc + c, 0) || 1;
                     fmtContainer.innerHTML = fmtEntries.map(([ext, count]) => {
-                        const pct = Math.round((count / totalDocs) * 100);
+                        const pct = Math.round((count / denom) * 100);
                         return `
                             <div class="space-y-1">
                                 <div class="flex items-center justify-between text-xs">
@@ -1814,17 +2452,27 @@
                 document.getElementById('overview-watch-completed').innerText = data.watchers.completed_count || 0;
                 document.getElementById('overview-watch-errors').innerText = data.watchers.error_count || 0;
 
-                // 6. LLM activity metrics
-                document.getElementById('overview-llm-vision').innerText = `${data.activity_metrics.vision_24b_calls || 0} appel(s)`;
-                document.getElementById('overview-llm-rerank').innerText = `${data.activity_metrics.reranker_calls || 0} appel(s)`;
-                document.getElementById('overview-api-requests').innerText = `${data.activity_metrics.albert_api_requests || 0} requêtes`;
+                // 6. LLM activity metrics (real session counters)
+                const sessionSince = document.getElementById('overview-session-since');
+                if (sessionSince && meta.server_started_at) {
+                    sessionSince.textContent = `⏱️ Depuis le ${meta.server_started_at}`;
+                }
+                const vCalls = data.activity_metrics.vision_24b_calls || 0;
+                const rCalls = data.activity_metrics.reranker_calls || 0;
+                const aCalls = data.activity_metrics.albert_api_requests || 0;
+                document.getElementById('overview-llm-vision').innerText = `${vCalls} appel${vCalls > 1 ? 's' : ''}`;
+                document.getElementById('overview-llm-rerank').innerText = `${rCalls} appel${rCalls > 1 ? 's' : ''}`;
+                document.getElementById('overview-api-requests').innerText = `${aCalls} requête${aCalls > 1 ? 's' : ''}`;
 
                 // 7. System & API Config
                 document.getElementById('overview-api-url').innerText = data.base_url || 'N/A';
                 const keyStatusEl = document.getElementById('overview-api-key-status');
-                if (data.api_configured) {
+                if (data.api_configured && data.api_reachable !== false) {
                     keyStatusEl.className = "px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20";
-                    keyStatusEl.innerText = "Configurée & Active";
+                    keyStatusEl.innerText = "Configurée & Joignable";
+                } else if (data.api_configured) {
+                    keyStatusEl.className = "px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20";
+                    keyStatusEl.innerText = "Configurée (API lente / injoignable)";
                 } else {
                     keyStatusEl.className = "px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20";
                     keyStatusEl.innerText = "Non configurée";
@@ -1834,7 +2482,7 @@
                 const userContainer = document.getElementById('overview-users-usage-container');
                 const users = data.users_usage || [];
                 if (users.length === 0) {
-                    userContainer.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center">Aucune activité utilisateur enregistrée pour le moment.</p>';
+                    userContainer.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center">Aucune action utilisateur enregistrée sur cette session.</p>';
                 } else {
                     userContainer.innerHTML = `
                         <table class="w-full text-left text-xs">
@@ -1842,9 +2490,9 @@
                                 <tr>
                                     <th class="p-3">Utilisateur / Identifiant</th>
                                     <th class="p-3">Adresse IP Client</th>
-                                    <th class="p-3">Total Requêtes</th>
+                                    <th class="p-3">Actions Totales</th>
                                     <th class="p-3">Requêtes RAG</th>
-                                    <th class="p-3">Appels LLM (Vision / Rerank)</th>
+                                    <th class="p-3">Appels LLM</th>
                                     <th class="p-3 text-right">Dernière Activité</th>
                                 </tr>
                             </thead>
@@ -1872,51 +2520,191 @@
                 lucide.createIcons();
             } catch (err) {
                 console.error("Erreur chargement statistiques:", err);
+                if (badge) badge.textContent = 'Erreur de chargement';
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i data-lucide="refresh-cw" class="w-4 h-4"></i> <span>Actualiser (temps réel)</span>';
+                    lucide.createIcons();
+                }
             }
         }
 
-        function filterVisibility(visibility) {
-            currentVisibilityFilter = visibility;
-            const btnPrivate = document.getElementById('filter-btn-private');
-            const btnAll = document.getElementById('filter-btn-all');
+        let cachedCollectionsList = [];
 
-            if (visibility === 'private') {
-                btnPrivate.className = "px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white";
-                btnAll.className = "px-3 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white";
+        function filterVisibility(visibility) {
+            currentVisibilityFilter = visibility === 'public' ? 'public' : 'private';
+            const btnPrivate = document.getElementById('filter-btn-private');
+            const btnPublic = document.getElementById('filter-btn-public');
+            const grid = document.getElementById('collections-grid');
+            const pubWrapper = document.getElementById('collections-public-table-wrapper');
+            const subtitle = document.getElementById('collections-subtitle');
+
+            if (currentVisibilityFilter === 'private') {
+                btnPrivate.className = "px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white inline-flex items-center gap-1.5 whitespace-nowrap transition";
+                btnPublic.className = "px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap transition";
                 document.getElementById('collections-title').innerHTML = '<i data-lucide="lock" class="w-5 h-5 text-blue-400"></i> Collections Privées Albert';
+                if (subtitle) subtitle.textContent = "Gérez vos collections privées destinées à l'indexation vectorielle Albert API et consultables par Open WebUI.";
+                if (grid) grid.classList.remove('hidden');
+                if (pubWrapper) pubWrapper.classList.add('hidden');
             } else {
-                btnPrivate.className = "px-3 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white";
-                btnAll.className = "px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white";
-                document.getElementById('collections-title').innerHTML = '<i data-lucide="folder-kanban" class="w-5 h-5 text-blue-400"></i> Toutes les Collections (Publiques + Privées)';
+                btnPrivate.className = "px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap transition";
+                btnPublic.className = "px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white inline-flex items-center gap-1.5 whitespace-nowrap transition";
+                document.getElementById('collections-title').innerHTML = '<i data-lucide="globe" class="w-5 h-5 text-blue-400"></i> Collections Publiques Albert';
+                if (subtitle) subtitle.textContent = "Catalogue en lecture seule des collections publiques mises à disposition sur Albert API (exclues de vos statistiques privées).";
+                if (grid) grid.classList.add('hidden');
+                if (pubWrapper) pubWrapper.classList.remove('hidden');
             }
             lucide.createIcons();
             loadCollections();
         }
 
+        function applyCollectionsSearch(focusFeedback = false) {
+            const input = document.getElementById('collections-search-input');
+            const clearBtn = document.getElementById('btn-clear-collections-search');
+            const query = (input ? input.value : '').trim().toLowerCase();
+            if (clearBtn) clearBtn.classList.toggle('hidden', !query);
+
+            const filtered = !query
+                ? cachedCollectionsList
+                : cachedCollectionsList.filter(c => {
+                    const name = String(c.name || '').toLowerCase();
+                    const desc = String(c.description || '').toLowerCase();
+                    const id = String(c.id || '').toLowerCase();
+                    return name.includes(query) || desc.includes(query) || id.includes(query);
+                });
+
+            renderCollectionsView(filtered, query);
+            if (focusFeedback && input) input.focus();
+        }
+
+        function clearCollectionsSearch() {
+            const input = document.getElementById('collections-search-input');
+            if (input) input.value = '';
+            applyCollectionsSearch();
+        }
+
         async function loadCollections() {
             const grid = document.getElementById('collections-grid');
+            const pubContainer = document.getElementById('collections-public-table-container');
+
+            if (currentVisibilityFilter === 'public') {
+                if (pubContainer) {
+                    pubContainer.innerHTML = '<div class="py-12 text-center text-slate-500 text-xs"><i data-lucide="loader-2" class="w-6 h-6 animate-spin mx-auto text-blue-500 mb-2"></i> Chargement des collections publiques...</div>';
+                }
+            } else {
+                if (grid) {
+                    grid.innerHTML = '<div class="col-span-full py-12 text-center text-slate-500"><i data-lucide="loader-2" class="w-8 h-8 animate-spin mx-auto text-blue-500 mb-2"></i> Chargement des collections privées...</div>';
+                }
+            }
+            lucide.createIcons();
+
             try {
                 const res = await fetch(`${API_BASE}/collections/?visibility=${currentVisibilityFilter}`);
                 const cols = await res.json();
-                renderCollections(cols);
+                cachedCollectionsList = Array.isArray(cols) ? cols : [];
+                applyCollectionsSearch();
             } catch (err) {
                 console.error("Erreur de chargement des collections:", err);
+                cachedCollectionsList = [];
+                applyCollectionsSearch();
             }
         }
 
-        function renderCollections(cols) {
+        function renderCollectionsView(cols, searchQuery = '') {
+            const badge = document.getElementById('collections-count-badge');
+            if (badge) {
+                const totalAll = cachedCollectionsList.length;
+                const shown = cols.length;
+                const label = currentVisibilityFilter === 'public' ? 'publique' : 'privée';
+                if (searchQuery) {
+                    badge.textContent = `${shown} / ${totalAll} ${label}${totalAll > 1 ? 's' : ''}`;
+                } else {
+                    badge.textContent = `${shown} ${label}${shown > 1 ? 's' : ''}`;
+                }
+            }
+
+            if (currentVisibilityFilter === 'public') {
+                renderPublicCollectionsTable(cols, searchQuery);
+            } else {
+                renderCollections(cols, searchQuery);
+            }
+        }
+
+        function renderPublicCollectionsTable(cols, searchQuery = '') {
+            const container = document.getElementById('collections-public-table-container');
+            if (!container) return;
+
+            if (!cols || cols.length === 0) {
+                container.innerHTML = `
+                    <div class="py-12 px-6 text-center text-slate-400 text-xs space-y-2">
+                        <i data-lucide="folder-search" class="w-8 h-8 mx-auto text-slate-500"></i>
+                        <p class="font-semibold text-slate-200">${searchQuery ? `Aucune collection publique trouvée pour "${searchQuery}"` : 'Aucune collection publique disponible.'}</p>
+                        ${searchQuery ? '<button onclick="clearCollectionsSearch()" class="mt-2 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium">Réinitialiser la recherche</button>' : ''}
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            container.innerHTML = `
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-950 text-slate-400 uppercase text-[10px] font-semibold">
+                        <tr>
+                            <th class="p-3.5">ID</th>
+                            <th class="p-3.5">Nom de la Collection</th>
+                            <th class="p-3.5">Description</th>
+                            <th class="p-3.5 text-center">Documents</th>
+                            <th class="p-3.5 text-right">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-800/60">
+                        ${cols.map(c => {
+                            const safeName = String(c.name || c.id || '').replace(/'/g, "\\'");
+                            const docCount = c.documents || c.document_count || 0;
+                            return `
+                                <tr class="hover:bg-slate-950/40">
+                                    <td class="p-3.5 font-mono text-blue-400 whitespace-nowrap">${c.id || '-'}</td>
+                                    <td class="p-3.5 font-semibold text-white">
+                                        <div class="flex items-center gap-2">
+                                            <i data-lucide="globe" class="w-3.5 h-3.5 text-blue-400 shrink-0"></i>
+                                            <span>${c.name || c.id}</span>
+                                        </div>
+                                    </td>
+                                    <td class="p-3.5 text-slate-400 max-w-md">
+                                        <p class="line-clamp-2">${c.description || 'Pas de description.'}</p>
+                                    </td>
+                                    <td class="p-3.5 text-center whitespace-nowrap">
+                                        <span class="px-2 py-0.5 rounded-full bg-blue-950 text-blue-300 border border-blue-800/40 font-mono text-[10px]">${docCount} doc(s)</span>
+                                    </td>
+                                    <td class="p-3.5 text-right whitespace-nowrap">
+                                        <button onclick="openDocsModal('${c.id || c.name}', '${safeName}')" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-blue-300 hover:text-white border border-slate-700 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5">
+                                            <i data-lucide="files" class="w-3.5 h-3.5"></i> Documents
+                                        </button>
+                                    </td>
+                                </tr>
+                            `;
+                        }).join('')}
+                    </tbody>
+                </table>
+            `;
+            lucide.createIcons();
+        }
+
+        function renderCollections(cols, searchQuery = '') {
             const grid = document.getElementById('collections-grid');
             if (!cols || cols.length === 0) {
                 grid.innerHTML = `
                     <div class="col-span-full py-12 px-6 text-center border border-dashed border-slate-800 rounded-2xl bg-slate-900/40">
                         <i data-lucide="folder-search" class="w-10 h-10 mx-auto text-slate-600 mb-3"></i>
-                        <h3 class="text-base font-semibold text-slate-200">Aucune collection ${currentVisibilityFilter === 'private' ? 'privée' : ''} trouvée</h3>
+                        <h3 class="text-base font-semibold text-slate-200">${searchQuery ? `Aucune collection privée trouvée pour "${searchQuery}"` : 'Aucune collection privée trouvée'}</h3>
                         <p class="text-xs text-slate-400 mt-1 max-w-md mx-auto">
-                            Consultez l'onglet <b>Toutes</b> ou créez/déclarez une nouvelle collection.
+                            ${searchQuery ? 'Essayez un autre mot-clé ou réinitialisez la recherche.' : 'Créez ou déclarez une nouvelle collection privée, ou basculez sur l\'onglet <b>Publiques (Tableau)</b>.'}
                         </p>
-                        <button onclick="openCreateCollectionModal()" class="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-xl shadow-lg transition">
-                            Ajouter / Déclarer une collection
-                        </button>
+                        ${searchQuery
+                            ? `<button onclick="clearCollectionsSearch()" class="mt-4 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-xl transition">Réinitialiser la recherche</button>`
+                            : `<button onclick="openCreateCollectionModal()" class="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-xl shadow-lg transition">Ajouter / Déclarer une collection</button>`
+                        }
                     </div>
                 `;
                 lucide.createIcons();
@@ -2360,7 +3148,7 @@
             const displayCol = colName || colId;
             if (!confirm(`Voulez-vous relancer la conversion (.md) et l'ingestion pour TOUS les fichiers de la collection "${displayCol}" (dossiers d'écoute associés + documents indexés) ?`)) return;
 
-            const modalBtn = document.getElementById('btn-reprocess-collection');
+            const modalBtn = document.getElementById('btn-reprocess-col-modal');
             if (modalBtn) {
                 modalBtn.disabled = true;
                 modalBtn.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Regénération en cours...`;
@@ -2721,7 +3509,11 @@
             }
         }
 
+        let cachedWatchersList = [];
+        let editingWatcherId = null;
+
         function renderWatchersCards(watchers) {
+            cachedWatchersList = Array.isArray(watchers) ? watchers : [];
             const grid = document.getElementById('watchers-cards-grid');
             if (!watchers || watchers.length === 0) {
                 grid.innerHTML = `
@@ -2813,9 +3605,14 @@
                                 <span>Regénérer</span>
                             </button>
                         </div>
-                        <button onclick="deleteWatcher('${w.id}')" class="text-slate-500 hover:text-rose-400 p-1.5 rounded-lg hover:bg-slate-800/60 transition" title="Supprimer ce watcher">
-                            <i data-lucide="trash-2" class="w-4 h-4"></i>
-                        </button>
+                        <div class="flex items-center gap-1">
+                            <button onclick="openEditWatcherModal('${w.id}')" class="text-slate-400 hover:text-cyan-300 p-1.5 rounded-lg hover:bg-slate-800/60 transition" title="Modifier cette configuration">
+                                <i data-lucide="pencil" class="w-4 h-4"></i>
+                            </button>
+                            <button onclick="deleteWatcher('${w.id}')" class="text-slate-500 hover:text-rose-400 p-1.5 rounded-lg hover:bg-slate-800/60 transition" title="Supprimer ce watcher">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </div>
                     </div>
                 </div>
                 `;
@@ -3010,7 +3807,7 @@
                 btnSp.className = "px-3 py-2 rounded-lg text-xs font-semibold bg-cyan-600 text-white flex items-center justify-center gap-1.5 transition";
                 btnLocal.className = "px-3 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white flex items-center justify-center gap-1.5 transition";
                 if (submitBtn) {
-                    submitBtn.innerText = "Enregistrer & Synchroniser SharePoint";
+                    submitBtn.innerText = editingWatcherId ? "Enregistrer & Synchroniser" : "Enregistrer & Synchroniser SharePoint";
                     submitBtn.className = "px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium rounded-xl";
                 }
             } else {
@@ -3019,21 +3816,98 @@
                 btnLocal.className = "px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white flex items-center justify-center gap-1.5 transition";
                 btnSp.className = "px-3 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white flex items-center justify-center gap-1.5 transition";
                 if (submitBtn) {
-                    submitBtn.innerText = "Enregistrer & Démarrer l'Écoute";
+                    submitBtn.innerText = editingWatcherId ? "Enregistrer les modifications" : "Enregistrer & Démarrer l'Écoute";
                     submitBtn.className = "px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium rounded-xl";
                 }
             }
             lucide.createIcons();
         }
 
-        function openCreateWatcherModal(defaultSource = 'local') {
+        function _resetWatcherModalFields() {
+            document.getElementById('w-create-col-select').value = '';
+            document.getElementById('w-create-folder-path').value = '';
+            document.getElementById('w-create-filter').value = '*';
+            document.getElementById('w-create-recursive').checked = false;
+            document.getElementById('w-sp-api-mode').value = '';
+            document.getElementById('w-sp-site-url').value = '';
+            document.getElementById('w-sp-drive-name').value = '';
+            document.getElementById('w-sp-remote-folder').value = '';
+            document.getElementById('w-sp-filter').value = '*';
+            document.getElementById('w-sp-interval').value = '15';
+            document.getElementById('w-sp-recursive').checked = true;
+            document.getElementById('w-sp-tenant-id').value = '';
+            document.getElementById('w-sp-client-id').value = '';
+            document.getElementById('w-sp-cert-thumbprint').value = '';
+            document.getElementById('w-sp-cert-path').value = '';
+            document.getElementById('w-sp-cert-password').value = '';
+            document.getElementById('w-sp-local-dir').value = '';
+            document.getElementById('w-sp-browser-box').classList.add('hidden');
+        }
+
+        async function openCreateWatcherModal(defaultSource = 'local') {
+            editingWatcherId = null;
+            _resetWatcherModalFields();
+            const titleEl = document.getElementById('modal-watcher-title');
+            if (titleEl) titleEl.innerHTML = '<i data-lucide="folder-plus" class="w-5 h-5 text-indigo-400"></i> Ajouter un Dossier d\'Écoute';
             document.getElementById('modal-create-watcher').classList.remove('hidden');
             setWatcherModalSource(defaultSource);
-            populateCollectionDropdowns();
+            await populateCollectionDropdowns();
+            lucide.createIcons();
+        }
+
+        async function openEditWatcherModal(watcherId) {
+            const w = cachedWatchersList.find(item => item.id === watcherId);
+            if (!w) return alert("Configuration introuvable.");
+            editingWatcherId = w.id;
+            _resetWatcherModalFields();
+
+            const titleEl = document.getElementById('modal-watcher-title');
+            if (titleEl) titleEl.innerHTML = '<i data-lucide="pencil" class="w-5 h-5 text-cyan-400"></i> Modifier la Configuration';
+
+            document.getElementById('modal-create-watcher').classList.remove('hidden');
+            await populateCollectionDropdowns();
+
+            const colSel = document.getElementById('w-create-col-select');
+            const targetCol = String(w.collection_id || w.collection_name || '');
+            if (colSel) {
+                colSel.value = targetCol;
+                if (colSel.value !== targetCol && targetCol) {
+                    const opt = document.createElement('option');
+                    opt.value = targetCol;
+                    opt.text = w.collection_name || targetCol;
+                    colSel.appendChild(opt);
+                    colSel.value = targetCol;
+                }
+            }
+
+            const srcType = w.source_type === 'sharepoint' ? 'sharepoint' : 'local';
+            setWatcherModalSource(srcType);
+
+            if (srcType === 'sharepoint') {
+                const sp = w.sharepoint_config || {};
+                document.getElementById('w-sp-api-mode').value = sp.api_mode || '';
+                document.getElementById('w-sp-site-url').value = sp.site_url || '';
+                document.getElementById('w-sp-drive-name').value = sp.drive_name || '';
+                document.getElementById('w-sp-remote-folder').value = sp.remote_folder_path || '';
+                document.getElementById('w-sp-filter').value = w.filter_pattern || '*';
+                document.getElementById('w-sp-interval').value = String(sp.sync_interval_minutes || 15);
+                document.getElementById('w-sp-recursive').checked = w.recursive !== false;
+                document.getElementById('w-sp-tenant-id').value = sp.tenant_id || '';
+                document.getElementById('w-sp-client-id').value = sp.client_id || '';
+                document.getElementById('w-sp-cert-thumbprint').value = sp.has_cert_thumbprint ? '********' : '';
+                document.getElementById('w-sp-cert-path').value = sp.cert_path || '';
+                document.getElementById('w-sp-cert-password').value = sp.has_cert_password ? '********' : '';
+                document.getElementById('w-sp-local-dir').value = w.folder_path || '';
+            } else {
+                document.getElementById('w-create-folder-path').value = w.folder_path || '';
+                document.getElementById('w-create-filter').value = w.filter_pattern || '*';
+                document.getElementById('w-create-recursive').checked = Boolean(w.recursive);
+            }
             lucide.createIcons();
         }
 
         function closeCreateWatcherModal() {
+            editingWatcherId = null;
             document.getElementById('modal-create-watcher').classList.add('hidden');
         }
 
@@ -3230,6 +4104,9 @@
                 return alert("Veuillez sélectionner une collection cible Albert API.");
             }
 
+            const existingObj = editingWatcherId ? cachedWatchersList.find(item => item.id === editingWatcherId) : null;
+            const keepEnabled = existingObj ? (existingObj.enabled !== false) : true;
+
             let bodyPayload;
             if (currentWatcherModalSource === 'sharepoint') {
                 const siteUrl = document.getElementById('w-sp-site-url').value.trim();
@@ -3237,14 +4114,15 @@
                     return alert("Veuillez saisir l'URL du site SharePoint.");
                 }
                 bodyPayload = {
+                    watcher_id: editingWatcherId || null,
                     collection_id: colSelect,
                     collection_name: colSelect,
                     source_type: 'sharepoint',
                     folder_path: document.getElementById('w-sp-local-dir').value.trim(),
                     filter_pattern: document.getElementById('w-sp-filter').value.trim() || '*',
                     recursive: document.getElementById('w-sp-recursive').checked,
-                    enabled: true,
-                    is_active: true,
+                    enabled: keepEnabled,
+                    is_active: keepEnabled,
                     sharepoint_config: {
                         api_mode: document.getElementById('w-sp-api-mode').value.trim(),
                         site_url: siteUrl,
@@ -3264,14 +4142,15 @@
                     return alert("Veuillez saisir le chemin du dossier physique.");
                 }
                 bodyPayload = {
+                    watcher_id: editingWatcherId || null,
                     collection_id: colSelect,
                     collection_name: colSelect,
                     source_type: 'local',
                     folder_path: folderPath,
                     filter_pattern: document.getElementById('w-create-filter').value.trim() || '*',
                     recursive: document.getElementById('w-create-recursive').checked,
-                    enabled: true,
-                    is_active: true
+                    enabled: keepEnabled,
+                    is_active: keepEnabled
                 };
             }
 

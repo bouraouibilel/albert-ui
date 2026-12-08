@@ -51,5 +51,9 @@ ALBERT_API_KEY=votre_cle_api_albert
 ## 🔌 Intégration avec Open WebUI
 
 Les collections et documents pré-convertis en `.md` et indexés via cette interface dans Albert API sont directement accessibles dans **Open WebUI** en configurant le fournisseur RAG / OpenAI vers votre instance Albert API (`https://albert.api.etalab.gouv.fr/v1`).
-# albert-ui
-# albert-ui
+
+---
+
+## 📚 Documentation complète
+
+Pour le détail de l'architecture, des variables d'environnement, de tous les onglets de l'interface, de la synchronisation SharePoint Online, du script batch CLI et de la référence complète de l'API REST, consultez [DOCUMENTATION.md](./DOCUMENTATION.md).

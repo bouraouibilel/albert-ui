@@ -1,9 +1,11 @@
+import json
 import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from app.core.config import settings
 from app.api import collections, documents, rag, watchers, auth, stats, sharepoint
@@ -61,8 +63,20 @@ async def track_user_requests_middleware(request: Request, call_next):
         user_id = f"Client ({client_ip})"
 
     path = request.url.path
-    if not path.startswith("/static") and path != "/favicon.ico":
-        is_llm = "rerank" in path or "vision" in path or "chat" in path
+    # Exclure les fichiers statiques et les appels automatiques de polling/monitoring
+    ignored_prefixes = (
+        "/static",
+        "/favicon.ico",
+        "/api/health",
+        f"{settings.API_V1_STR}/logs",
+        f"{settings.API_V1_STR}/stats",
+        f"{settings.API_V1_STR}/settings",
+        f"{settings.API_V1_STR}/auth/verify",
+        f"{settings.API_V1_STR}/watchers/stats",
+        f"{settings.API_V1_STR}/watchers/history",
+    )
+    if path.startswith(settings.API_V1_STR) and not any(path.startswith(p) for p in ignored_prefixes):
+        is_llm = "rerank" in path or "vision" in path or "chat" in path or "compare" in path
         record_user_request(user_id=user_id, endpoint=path, is_llm=is_llm, ip=client_ip)
 
     response = await call_next(request)
@@ -85,20 +99,91 @@ app.include_router(sharepoint.router, prefix=settings.API_V1_STR)
 app.include_router(stats.router, prefix=settings.API_V1_STR)
 
 TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), "templates", "index.html")
+APP_SETTINGS_PATH = os.path.join(settings.STORAGE_DIR, "app_settings.json")
+
+
+class AppBrandingPayload(BaseModel):
+    app_name: str = Field(..., min_length=1, max_length=120)
+    app_subtitle: str = Field(default="", max_length=180)
+    app_logo_text: str = Field(default="", max_length=4)
+
+
+def _compute_logo_text(app_name: str, logo_text: str) -> str:
+    cleaned = (logo_text or "").strip()
+    if cleaned:
+        return cleaned[:4].upper()
+    name_clean = (app_name or "A").strip()
+    return (name_clean[0] if name_clean else "A").upper()
+
+
+def get_app_branding() -> dict:
+    data = {
+        "app_name": settings.APP_NAME or "Administration Albert RAG",
+        "app_subtitle": settings.APP_SUBTITLE or "Conversion .md & Gestion des Collections",
+        "app_logo_text": settings.APP_LOGO_TEXT or "",
+    }
+    if os.path.exists(APP_SETTINGS_PATH):
+        try:
+            with open(APP_SETTINGS_PATH, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+            if isinstance(saved, dict):
+                if saved.get("app_name"):
+                    data["app_name"] = str(saved["app_name"]).strip()
+                if "app_subtitle" in saved and saved["app_subtitle"] is not None:
+                    data["app_subtitle"] = str(saved["app_subtitle"]).strip()
+                if "app_logo_text" in saved and saved["app_logo_text"] is not None:
+                    data["app_logo_text"] = str(saved["app_logo_text"]).strip()
+        except Exception:
+            pass
+    data["effective_logo_text"] = _compute_logo_text(data["app_name"], data["app_logo_text"])
+    return data
+
+
+def save_app_branding(payload: AppBrandingPayload) -> dict:
+    os.makedirs(settings.STORAGE_DIR, exist_ok=True)
+    record = {
+        "app_name": payload.app_name.strip(),
+        "app_subtitle": (payload.app_subtitle or "").strip(),
+        "app_logo_text": (payload.app_logo_text or "").strip()[:4],
+    }
+    with open(APP_SETTINGS_PATH, "w", encoding="utf-8") as f:
+        json.dump(record, f, ensure_ascii=False, indent=2)
+    record["effective_logo_text"] = _compute_logo_text(record["app_name"], record["app_logo_text"])
+    return record
+
+
+@app.get(f"{settings.API_V1_STR}/settings")
+async def read_app_settings():
+    """Retourne les paramètres de personnalisation de l'application (nom, sous-titre, logo)."""
+    return get_app_branding()
+
+
+@app.put(f"{settings.API_V1_STR}/settings")
+async def update_app_settings(payload: AppBrandingPayload):
+    """Enregistre les paramètres de personnalisation de l'application."""
+    return save_app_branding(payload)
+
 
 @app.get("/", response_class=HTMLResponse)
 @app.get("/admin", response_class=HTMLResponse)
 async def get_admin_ui():
     if os.path.exists(TEMPLATE_PATH):
         with open(TEMPLATE_PATH, "r", encoding="utf-8") as f:
-            return f.read()
+            html = f.read()
+        branding = get_app_branding()
+        inject = f"<script>window.__APP_BRANDING__ = {json.dumps(branding, ensure_ascii=False)};</script>"
+        html = html.replace("</head>", f"    {inject}\n</head>", 1)
+        return html
     return "<h1>Albert RAG Admin API</h1><p>Interface indisponible.</p>"
 
 @app.get("/api/health")
 async def health_check():
+    branding = get_app_branding()
     return {
         "status": "online",
-        "service": settings.PROJECT_NAME,
+        "service": branding["app_name"],
+        "app_name": branding["app_name"],
+        "app_subtitle": branding["app_subtitle"],
         "version": settings.VERSION,
         "docs_url": "/docs",
         "albert_api_configured": bool(settings.ALBERT_API_KEY),

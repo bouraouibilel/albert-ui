@@ -8,7 +8,10 @@ if os.path.exists(env_path):
     load_dotenv(env_path, override=True)
 
 class Settings(BaseSettings):
-    PROJECT_NAME: str = "Albert RAG Admin API"
+    PROJECT_NAME: str = os.getenv("APP_NAME", "Administration Albert RAG")
+    APP_NAME: str = os.getenv("APP_NAME", "Administration Albert RAG")
+    APP_SUBTITLE: str = os.getenv("APP_SUBTITLE", "Conversion .md & Gestion des Collections")
+    APP_LOGO_TEXT: str = os.getenv("APP_LOGO_TEXT", "")
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api/v1"
     

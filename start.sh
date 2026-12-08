@@ -13,7 +13,7 @@ fuser -k 8000/tcp 2>/dev/null || pkill -f "uvicorn app.main:app" 2>/dev/null || 
 
 if [ ! -d ".venv" ]; then
     echo "Création de l'environnement virtuel Python..."
-    python3 -m venv .venv
+    python -m venv .venv
 fi
 
 source .venv/bin/activate
@@ -21,4 +21,4 @@ pip install --upgrade pip
 pip install -r requirements.txt
 
 echo "Démarrage du serveur Uvicorn sur 0.0.0.0:8000..."
-python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload

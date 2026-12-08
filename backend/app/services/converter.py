@@ -11,6 +11,14 @@ except ImportError:
     except ImportError:
         fitz = None
 import docx
+try:
+    import pptx
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+except ImportError:
+    pptx = None
+    Presentation = None
+    MSO_SHAPE_TYPE = None
 import openpyxl
 from bs4 import BeautifulSoup
 import datetime
@@ -280,6 +288,12 @@ class DocumentConverter:
             pages_count = max(1, round(len(raw_text) / 3000))
         elif ext == ".pdf":
             raw_text, pages_count, tables_count = await DocumentConverter._convert_pdf(
+                file_path, doc_prefix, img_dir, img_url_base, doc_title, doc_version
+            )
+        elif ext in [".pptx", ".ppt"]:
+            if Presentation is None:
+                raise ImportError("Le module 'python-pptx' est requis pour convertir les présentations PowerPoint (.pptx). Veuillez l'installer avec 'pip install python-pptx'.")
+            raw_text, pages_count, tables_count = await DocumentConverter._convert_pptx(
                 file_path, doc_prefix, img_dir, img_url_base, doc_title, doc_version
             )
         elif ext in [".xlsx", ".xls"]:
@@ -589,6 +603,196 @@ class DocumentConverter:
                     diagram_count += 1
                 except Exception as e:
                     log_event("CONVERTER-PDF", f"❌ Erreur image page {page_num + 1}: {e}", level="ERROR")
+
+        return "".join(md_content), pages_count, tables_count
+
+    @staticmethod
+    async def _convert_pptx(
+        file_path: str,
+        doc_prefix: str,
+        img_dir: str,
+        img_url_base: str,
+        doc_title: str,
+        doc_version: str
+    ) -> Tuple[str, int, int]:
+        """
+        Conversion PowerPoint (.pptx) structurée pour le RAG :
+        - Découpage par diapositive (titre, sous-titres, texte hiérarchisé à puces)
+        - Injection automatique du tag de contexte [DOC: ... | VERSION: ... | SECTION: Diapositive X - ...]
+        - Tableaux convertis avec synthèse RAG + répétition d'en-têtes par chunk
+        - Extraction des images/schémas des diapositives avec analyse multimodale Albert API
+        - Extraction des notes de l'orateur (speaker notes) pour préserver le contexte explicatif
+        """
+        try:
+            prs = Presentation(file_path)
+        except Exception as e:
+            err_msg = str(e)
+            if "PackageNotFoundError" in type(e).__name__ or "not a zip" in err_msg.lower():
+                raise ValueError("Le format binaire .ppt (PowerPoint 97-2003) n'est pas supporté. Veuillez enregistrer le fichier au format moderne .pptx.")
+            raise ValueError(f"Impossible d'ouvrir le fichier PowerPoint: {e}")
+
+        slides = list(prs.slides)
+        pages_count = len(slides)
+        tables_count = 0
+        img_counter = 0
+        md_content = []
+
+        log_event("CONVERTER-PPTX", f"🔍 Parcours de la présentation PowerPoint '{doc_title}' ({pages_count} diapositives)...")
+
+        for slide_idx, slide in enumerate(slides, 1):
+            slide_md = []
+
+            # 1. Détection du titre de la diapositive
+            slide_title = ""
+            try:
+                if slide.shapes.title and slide.shapes.title.text.strip():
+                    slide_title = re.sub(r'\s+', ' ', slide.shapes.title.text.strip())
+            except Exception:
+                pass
+
+            # Si pas de titre explicite, chercher dans les placeholders de type TITLE ou CENTER_TITLE
+            if not slide_title:
+                for shp in slide.shapes:
+                    if getattr(shp, "is_placeholder", False):
+                        try:
+                            ph_type = shp.placeholder_format.type
+                            # Type 1 = TITLE, 3 = CENTER_TITLE
+                            if ph_type in (1, 3) and shp.has_text_frame and shp.text_frame.text.strip():
+                                slide_title = re.sub(r'\s+', ' ', shp.text_frame.text.strip())
+                                break
+                        except Exception:
+                            pass
+
+            clean_title = slide_title if slide_title else f"Diapositive {slide_idx}"
+            section_path = f"Diapositive {slide_idx} - {clean_title}" if slide_title else f"Diapositive {slide_idx}"
+
+            context_tag = DocumentConverter._build_context_tag(doc_title, doc_version, section_path)
+            slide_md.append(f"\n\n## {section_path}\n{context_tag}\n")
+
+            # 2. Parcours récursif des formes
+            async def process_shapes(shapes_list):
+                nonlocal tables_count, img_counter
+                for shape in shapes_list:
+                    # Groupe de formes
+                    if (MSO_SHAPE_TYPE and shape.shape_type == MSO_SHAPE_TYPE.GROUP) or hasattr(shape, "shapes"):
+                        try:
+                            await process_shapes(shape.shapes)
+                        except Exception:
+                            pass
+                        continue
+
+                    # Tableaux
+                    if getattr(shape, "has_table", False):
+                        try:
+                            table = shape.table
+                            rows = []
+                            for row in table.rows:
+                                row_cells = []
+                                for cell in row.cells:
+                                    c_text = re.sub(r'\s+', ' ', cell.text.strip())
+                                    row_cells.append(c_text)
+                                if any(c for c in row_cells):
+                                    rows.append(row_cells)
+                            if rows:
+                                tables_count += 1
+                                table_md = DocumentConverter._format_table_for_rag(
+                                    rows, doc_title, doc_version, section_path
+                                )
+                                slide_md.append(f"\n{table_md}\n")
+                        except Exception as e:
+                            log_event("CONVERTER-PPTX", f"⚠️ Erreur tableau diapositive {slide_idx}: {e}", level="WARNING")
+                        continue
+
+                    # Images / Illustrations
+                    is_pic = (MSO_SHAPE_TYPE and shape.shape_type == MSO_SHAPE_TYPE.PICTURE) or hasattr(shape, "image")
+                    if is_pic:
+                        try:
+                            image = shape.image
+                            image_bytes = image.blob
+                            raw_ext = (image.ext or "png").lower().lstrip('.')
+                            if raw_ext in ['jpg', 'jpeg']:
+                                img_ext = 'jpg'
+                            elif raw_ext in ['png', 'webp', 'gif', 'bmp']:
+                                img_ext = raw_ext
+                            else:
+                                img_ext = 'png'
+
+                            # Filtrer les petites icônes/puces (< 12 KB)
+                            if len(image_bytes) >= 12000:
+                                img_counter += 1
+                                img_filename = f"img_slide{slide_idx}_{img_counter}.{img_ext}"
+                                img_file_path = os.path.join(img_dir, img_filename)
+                                with open(img_file_path, "wb") as f_img:
+                                    f_img.write(image_bytes)
+
+                                img_url = f"{img_url_base}/{img_filename}"
+                                slide_md.append(f"\n\n![Illustration Diapositive {slide_idx}]({img_url})\n\n")
+
+                                img_b64 = base64.b64encode(image_bytes).decode("utf-8")
+                                img_mime = f"image/{'jpeg' if img_ext == 'jpg' else img_ext}"
+                                log_event("CONVERTER-PPTX", f"🖼️ Image diapositive {slide_idx} enregistrée : {img_filename} ({round(len(image_bytes)/1024, 1)} KB)")
+
+                                try:
+                                    vision_analysis = await asyncio.wait_for(
+                                        albert_client.describe_image(img_b64, mime_type=img_mime),
+                                        timeout=20.0
+                                    )
+                                    if vision_analysis:
+                                        log_event("CONVERTER-PPTX", f"✅ Diagramme diapositive {slide_idx} transcrit")
+                                        slide_md.append(f"\n\n{vision_analysis}\n\n")
+                                except asyncio.TimeoutError:
+                                    log_event("CONVERTER-PPTX", f"⚠️ Timeout vision (20s) sur image {img_filename}", level="WARNING")
+                                except Exception as err:
+                                    log_event("CONVERTER-PPTX", f"⚠️ Vision non disponible sur image {img_filename} : {err}", level="WARNING")
+                        except Exception as e:
+                            log_event("CONVERTER-PPTX", f"⚠️ Erreur image diapositive {slide_idx}: {e}", level="WARNING")
+                        continue
+
+                    # Cadres de texte
+                    if getattr(shape, "has_text_frame", False):
+                        # Ne pas répéter le titre s'il a déjà été extrait en en-tête
+                        try:
+                            if slide.shapes.title and shape == slide.shapes.title:
+                                continue
+                        except Exception:
+                            pass
+
+                        try:
+                            tf = shape.text_frame
+                            for p in tf.paragraphs:
+                                p_text = p.text.strip()
+                                if not p_text:
+                                    continue
+                                if p_text == slide_title:
+                                    continue
+
+                                level = getattr(p, "level", 0) or 0
+                                indent = "  " * level
+                                if p_text.startswith(("-", "*", "•", "–")):
+                                    clean_p = p_text.lstrip("-*•– ").strip()
+                                    slide_md.append(f"{indent}- {clean_p}\n")
+                                else:
+                                    slide_md.append(f"{indent}- {p_text}\n")
+                        except Exception as e:
+                            log_event("CONVERTER-PPTX", f"⚠️ Erreur texte diapositive {slide_idx}: {e}", level="WARNING")
+
+            await process_shapes(slide.shapes)
+
+            # 3. Notes de l'orateur (Speaker Notes)
+            try:
+                if getattr(slide, "has_notes_slide", False) and slide.notes_slide:
+                    notes_tf = slide.notes_slide.notes_text_frame
+                    if notes_tf:
+                        notes_text = notes_tf.text.strip()
+                        if notes_text and notes_text != str(slide_idx):
+                            clean_lines = [l.strip() for l in notes_text.splitlines() if l.strip()]
+                            if clean_lines:
+                                notes_body = "\n".join(f"> {l}" for l in clean_lines)
+                                slide_md.append(f"\n\n> 💬 **Notes & Commentaires de la diapositive {slide_idx} :**\n{notes_body}\n\n")
+            except Exception as e:
+                log_event("CONVERTER-PPTX", f"⚠️ Erreur notes diapositive {slide_idx}: {e}", level="WARNING")
+
+            md_content.append("".join(slide_md))
 
         return "".join(md_content), pages_count, tables_count
 

@@ -254,8 +254,17 @@ class WatcherService:
             })
             if cleaned_sp_cfg is not None:
                 existing_watcher["sharepoint_config"] = cleaned_sp_cfg
+                existing_watcher["last_sync_error"] = None
+                existing_watcher.setdefault("last_sync_status", "idle")
+            else:
+                existing_watcher.pop("sharepoint_config", None)
+                existing_watcher.pop("last_sync_error", None)
+                existing_watcher.pop("last_sync_status", None)
             watcher = existing_watcher
-            log_event("WATCHER", f"✏️ Dossier d'écoute #{watcher_id} mis à jour : '{clean_path}'")
+            if src_type == "sharepoint":
+                log_event("SHAREPOINT", f"✏️ Synchronisation SharePoint #{watcher_id} mise à jour : '{cleaned_sp_cfg['site_url']}' / '{cleaned_sp_cfg['remote_folder_path'] or '/'}'")
+            else:
+                log_event("WATCHER", f"✏️ Dossier d'écoute #{watcher_id} mis à jour : '{clean_path}'")
 
         self.save_watchers(watchers)
         # Déclencher immédiatement la synchro SharePoint ou le scan local
