@@ -824,6 +824,9 @@ class WatcherService:
             wid = w.get("id")
             if not wid or wid in self._sp_syncing_ids:
                 continue
+            # Ne pas empiler une synchro périodique si des jobs de ce watcher sont encore en cours
+            if any(m.get("watcher_id") == wid for m in self._active_item_meta.values()):
+                continue
             sp_cfg = w.get("sharepoint_config") or {}
             interval_min = max(1, int(sp_cfg.get("sync_interval_minutes") or 15))
             last_sync_str = w.get("last_sync_at")
@@ -1091,20 +1094,47 @@ class WatcherService:
                 local_path = os.path.join(local_dir, *rel_parts)
 
                 prev = watcher_state.get(item_id)
+                rf_size = int(rf.get("size") or 0)
+                rf_mtime = rf.get("last_modified_ts")
                 unchanged = (
                     not force_download
                     and prev is not None
                     and os.path.isfile(local_path)
                     and prev.get("etag") == rf.get("etag")
-                    and prev.get("size") == rf.get("size")
-                    and prev.get("last_modified_ts") == rf.get("last_modified_ts")
+                    and int(prev.get("size") or 0) == rf_size
+                    and prev.get("last_modified_ts") == rf_mtime
                 )
                 if unchanged:
                     skipped_count += 1
                     continue
 
+                # Secours : si le fichier existe déjà localement avec la même taille (et même mtime si connu)
+                # suite à une synchro précédente interrompue avant sauvegarde de l'état, éviter de le retélécharger
+                if not force_download and os.path.isfile(local_path):
+                    try:
+                        st_loc = os.stat(local_path)
+                        same_size = (rf_size > 0 and st_loc.st_size == rf_size)
+                        same_mtime = (rf_mtime is None or abs(int(st_loc.st_mtime) - int(rf_mtime)) <= 2)
+                        if same_size and same_mtime:
+                            entry = {
+                                "name": rf["name"],
+                                "relative_path": rf["relative_path"],
+                                "local_path": local_path,
+                                "app_version": rf.get("version_folder") or self.extract_app_version_from_path(local_path, local_dir),
+                                "etag": rf.get("etag") or "",
+                                "size": rf_size,
+                                "last_modified_ts": rf_mtime,
+                                "synced_at": datetime.datetime.now().isoformat(),
+                            }
+                            watcher_state[item_id] = entry
+                            synced_fingerprints[((rf.get("name") or "").strip().lower(), rf_size)] = entry
+                            skipped_count += 1
+                            continue
+                    except Exception:
+                        pass
+
                 # Anti-rescan inter-répertoires : même nom de fichier versionné + même taille déjà scanné
-                logical_fp = ((rf.get("name") or "").strip().lower(), int(rf.get("size") or 0))
+                logical_fp = ((rf.get("name") or "").strip().lower(), rf_size)
                 if not force_download and logical_fp in synced_fingerprints:
                     dedup_skipped_count += 1
                     skipped_count += 1
@@ -1117,7 +1147,7 @@ class WatcherService:
                     item_id=item_id,
                     destination_path=local_path,
                     download_url=rf.get("download_url") or None,
-                    mtime_ts=rf.get("last_modified_ts"),
+                    mtime_ts=rf_mtime,
                     site_base_url=site_base_url,
                     server_relative_url=rf.get("server_relative_url"),
                 )
@@ -1125,15 +1155,18 @@ class WatcherService:
                     "name": rf["name"],
                     "relative_path": rf["relative_path"],
                     "local_path": local_path,
-                    "app_version": rf.get("version_folder") or self.extract_app_version_from_path(local_path, local_sync_dir),
+                    "app_version": rf.get("version_folder") or self.extract_app_version_from_path(local_path, local_dir),
                     "etag": rf.get("etag") or "",
-                    "size": rf.get("size") or 0,
-                    "last_modified_ts": rf.get("last_modified_ts"),
+                    "size": rf_size,
+                    "last_modified_ts": rf_mtime,
                     "synced_at": datetime.datetime.now().isoformat(),
                 }
                 watcher_state[item_id] = entry
                 synced_fingerprints[logical_fp] = entry
                 downloaded_count += 1
+                # Sauvegarde incrémentale pour ne pas retélécharger ce fichier si la synchro est interrompue
+                all_state[watcher_id] = watcher_state
+                self._save_sp_sync_state(all_state)
 
             all_state[watcher_id] = watcher_state
             self._save_sp_sync_state(all_state)
@@ -1261,13 +1294,15 @@ class WatcherService:
 
             history = self._load_all_history()
             
-            # Indexer les fichiers déjà connus : key -> item d'historique
+            # Indexer les fichiers déjà connus : l'historique est trié du plus récent au plus ancien,
+            # donc ne jamais écraser un statut plus récent par une ancienne entrée
             known_files = {}
             known_by_normpath = {}
             for h in history:
                 npath = os.path.normcase(os.path.normpath(h.get("file_path", "")))
                 key = (npath, h.get("file_mtime"), h.get("file_size"))
-                known_files[key] = h.get("status")
+                if key not in known_files:
+                    known_files[key] = h.get("status")
                 if npath not in known_by_normpath:
                     known_by_normpath[npath] = h
 
@@ -1325,9 +1360,10 @@ class WatcherService:
                     if file_key in self._active_file_keys:
                         continue
 
-                    # En mode normal (non forcé), ignorer les fichiers déjà traités, en cours ou annulés manuellement
+                    # En mode normal (non forcé), ignorer les fichiers déjà traités, en cours, annulés ou en erreur
+                    # (les fichiers en erreur se relancent manuellement ou si le fichier change sur disque)
                     if not force_reprocess:
-                        if file_key in known_files and known_files[file_key] in ["completed", "processing", "cancelled"]:
+                        if file_key in known_files and known_files[file_key] in ["completed", "processing", "cancelled", "error"]:
                             continue
 
                     app_version = self.extract_app_version_from_path(resolved_path, folder_path)
