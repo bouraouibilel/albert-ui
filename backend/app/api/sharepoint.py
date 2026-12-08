@@ -1,12 +1,15 @@
+from pathlib import Path
+import fnmatch
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 
 from app.services.sharepoint_client import (
     sharepoint_client,
     SharePointAuthError,
     SharePointAPIError,
 )
+from app.services.watcher_service import WatcherService, SUPPORTED_EXTENSIONS
 
 router = APIRouter(prefix="/sharepoint", tags=["sharepoint"])
 
@@ -36,6 +39,22 @@ class SharePointBrowseRequest(BaseModel):
     drive_name: Optional[str] = Field(None, description="Nom ou ID de la bibliothèque de documents (défaut: Documents)")
     folder_path: Optional[str] = Field("", description="Chemin relatif du dossier dans la bibliothèque")
     api_mode: Optional[str] = Field(None, description="Mode API : 'rest' ou 'graph' (défaut: config globale)")
+    tenant_id: Optional[str] = None
+    client_id: Optional[str] = None
+    cert_thumbprint: Optional[str] = None
+    cert_path: Optional[str] = None
+    cert_password: Optional[str] = None
+
+
+class SharePointSimulateRequest(BaseModel):
+    site_url: str = Field(..., description="URL du site SharePoint")
+    drive_name: Optional[str] = Field(None, description="Nom de la bibliothèque (défaut: Documents)")
+    folder_path: Optional[str] = Field("", description="Chemin du dossier distant dans la bibliothèque")
+    recursive: bool = Field(True, description="Parcourir les sous-dossiers")
+    filter_pattern: Optional[str] = Field("*", description="Filtre sur le nom de fichier")
+    min_version_folder: Optional[str] = Field("", description="Seuil de version min. des répertoires (ex: 2027.0)")
+    max_versions_per_doc: Optional[int] = Field(3, ge=0, le=50, description="Nombre max de versions récentes par document")
+    api_mode: Optional[str] = None
     tenant_id: Optional[str] = None
     client_id: Optional[str] = None
     cert_thumbprint: Optional[str] = None
@@ -111,3 +130,137 @@ async def browse_sharepoint_folder(payload: SharePointBrowseRequest):
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors de l'exploration SharePoint : {e}")
+
+
+@router.post("/simulate", response_model=Dict[str, Any])
+@router.post("/simulate/", response_model=Dict[str, Any])
+async def simulate_sharepoint_scan(payload: SharePointSimulateRequest):
+    """
+    Simulation à blanc (sans téléchargement ni indexation) des répertoires et documents
+    qui seront scannés avec la configuration SharePoint saisie.
+    """
+    overrides = payload.model_dump(
+        exclude={
+            "site_url", "drive_name", "folder_path", "recursive",
+            "filter_pattern", "min_version_folder", "max_versions_per_doc",
+        },
+        exclude_none=True,
+    )
+    creds = sharepoint_client.resolve_credentials(overrides)
+    min_ver_raw = (payload.min_version_folder or "").strip()
+    min_ver = sharepoint_client.parse_min_version_threshold(min_ver_raw)
+    filter_pattern = (payload.filter_pattern or "*").strip() or "*"
+    max_versions = payload.max_versions_per_doc if payload.max_versions_per_doc is not None else 3
+
+    try:
+        site = await sharepoint_client.resolve_site(creds, payload.site_url)
+        drive = await sharepoint_client.resolve_drive(creds, site["id"], payload.drive_name or None)
+        site_base_url = site.get("site_base_url") or site.get("web_url")
+
+        # 1. Inspecter les sous-dossiers de premier niveau pour détailler retenus vs ignorés
+        root_children = await sharepoint_client.list_folder_children(
+            creds=creds,
+            drive_id=drive["id"],
+            folder_path=payload.folder_path or "",
+            site_base_url=site_base_url,
+        )
+        top_folders = root_children.get("folders", [])
+        root_files_count = len(root_children.get("files", []))
+
+        retained_top_folders: List[Dict[str, Any]] = []
+        ignored_top_folders: List[Dict[str, Any]] = []
+
+        if min_ver is not None:
+            for f in top_folders:
+                fname = f.get("name", "")
+                vt = sharepoint_client.parse_version_folder(fname)
+                if vt is not None and sharepoint_client.compare_version_tuples(vt, min_ver) >= 0:
+                    retained_top_folders.append({"name": fname, "path": f.get("path", fname), "version": list(vt)})
+                else:
+                    reason = (
+                        f"version < {min_ver_raw}" if vt is not None else "hors motif de version"
+                    )
+                    ignored_top_folders.append({"name": fname, "path": f.get("path", fname), "reason": reason})
+            retained_top_folders.sort(key=lambda x: tuple(x["version"]), reverse=True)
+        else:
+            for f in top_folders:
+                if payload.recursive:
+                    retained_top_folders.append({"name": f.get("name", ""), "path": f.get("path", "")})
+                else:
+                    ignored_top_folders.append({"name": f.get("name", ""), "path": f.get("path", ""), "reason": "sous-dossiers désactivés"})
+
+        # 2. Lister les fichiers qui seront réellement parcourus (sans rien télécharger)
+        remote_files = await sharepoint_client.list_files(
+            creds=creds,
+            drive_id=drive["id"],
+            folder_path=payload.folder_path or "",
+            recursive=payload.recursive,
+            site_base_url=site_base_url,
+            min_version_folder=min_ver_raw or None,
+        )
+
+        # 3. Appliquer le filtre extensions + motif
+        matching_files = []
+        for rf in remote_files:
+            fname = rf.get("name", "")
+            if not fname or fname.startswith("~$") or fname.startswith("."):
+                continue
+            ext = Path(fname).suffix.lower()
+            if ext not in SUPPORTED_EXTENSIONS:
+                continue
+            if filter_pattern != "*":
+                if not (fnmatch.fnmatch(fname.lower(), filter_pattern.lower()) or (filter_pattern.lower() in fname.lower())):
+                    continue
+            matching_files.append(rf)
+
+        raw_matching_count = len(matching_files)
+
+        # 4. Appliquer déduplication inter-répertoires + Top N versions par document
+        kept_files, filter_stats = WatcherService.filter_latest_document_versions(
+            matching_files,
+            max_versions_per_doc=max_versions,
+        )
+
+        # 5. Regrouper par répertoire pour afficher l'arborescence exacte qui sera scannée
+        dirs_map: Dict[str, List[str]] = {}
+        for rf in kept_files:
+            rel = rf.get("relative_path") or rf.get("name") or ""
+            parent = str(Path(rel).parent).replace("\\", "/")
+            if parent == ".":
+                parent = "(racine)"
+            dirs_map.setdefault(parent, []).append(rf.get("name", ""))
+
+        scanned_directories = [
+            {
+                "directory": d,
+                "file_count": len(fnames),
+                "sample_files": fnames[:8],
+            }
+            for d, fnames in sorted(dirs_map.items(), key=lambda x: x[0], reverse=True)
+        ]
+
+        return {
+            "status": "success",
+            "api_mode": creds.get("api_mode", "rest"),
+            "site_name": site.get("name", ""),
+            "drive_name": drive.get("name", ""),
+            "folder_path": payload.folder_path or "",
+            "min_version_folder": min_ver_raw,
+            "max_versions_per_doc": max_versions,
+            "root_files_ignored": root_files_count if min_ver is not None else 0,
+            "retained_top_folders": retained_top_folders,
+            "ignored_top_folders": ignored_top_folders,
+            "scanned_directories": scanned_directories,
+            "stats": {
+                "total_remote_files": len(remote_files),
+                "matching_before_dedup": raw_matching_count,
+                "retained_files": len(kept_files),
+                "exact_dups_removed": filter_stats.get("exact_dups_removed", 0),
+                "older_versions_removed": filter_stats.get("older_versions_removed", 0),
+                "scanned_directories_count": len(scanned_directories),
+            },
+        }
+    except (SharePointAuthError, SharePointAPIError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur lors de la simulation SharePoint : {e}")
