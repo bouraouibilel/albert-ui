@@ -98,36 +98,61 @@ class WatcherService:
             json.dump(watchers, f, indent=2, ensure_ascii=False)
 
     @staticmethod
-    def extract_app_version_from_path(file_path: str, base_folder: str = "") -> str:
+    def extract_app_info_from_path(
+        file_path: str,
+        base_folder: str = "",
+        collection_name: str = "",
+    ) -> Tuple[str, str]:
         """
-        Extrait la version applicative (ex: '2027.1', '2026.x', 'v2027.2') depuis les segments
-        du chemin de répertoire contenant le fichier.
+        Extrait (app_name, app_version) depuis le chemin du fichier :
+        - app_version : le répertoire de version (ex: '2027.1', '2026.x', 'v2027.2')
+        - app_name    : le nom du répertoire parent qui contient le répertoire de version
+                        (ex: 'PROJ1' dans '.../PROJ1/2027.1/01 - DAG/doc.docx'),
+                        ou à défaut `collection_name` si le parent est un dossier technique.
         """
+        generic_folders = {
+            "sharepoint_sync", "storage", "uploads", "converted", "documents",
+            "shared documents", "documents partages", "documents partagés",
+            "general", "général", "default", "root", "backend", "app",
+        }
+        fallback_app = (collection_name or "").strip()
         if not file_path:
-            return ""
+            return fallback_app, ""
         try:
             p = Path(file_path)
-            parts: List[str] = []
-            if base_folder:
-                try:
-                    rel = p.resolve().relative_to(Path(base_folder).resolve())
-                    parts = list(rel.parent.parts)
-                except Exception:
-                    parts = list(p.parent.parts)
-            else:
-                parts = list(p.parent.parts)
-            for seg in parts:
+            all_parts = list(p.parent.parts)
+            for idx, seg in enumerate(all_parts):
                 if sharepoint_client.parse_version_folder(seg) is not None:
-                    return seg.strip()
+                    app_version = seg.strip()
+                    app_name = ""
+                    if idx > 0:
+                        parent_seg = all_parts[idx - 1].strip()
+                        p_low = parent_seg.lower()
+                        is_drive = parent_seg.endswith(":") or parent_seg in ("/", "\\")
+                        is_watcher_id = p_low.startswith("watch_")
+                        if parent_seg and not is_drive and not is_watcher_id and p_low not in generic_folders:
+                            app_name = parent_seg
+                    return (app_name or fallback_app), app_version
         except Exception:
             pass
-        return ""
+        return fallback_app, ""
+
+    @staticmethod
+    def extract_app_version_from_path(file_path: str, base_folder: str = "") -> str:
+        """Extrait uniquement la version applicative (ex: '2027.1') depuis le chemin."""
+        _, app_ver = WatcherService.extract_app_info_from_path(file_path, base_folder=base_folder)
+        return app_ver
 
     def _enrich_history_app_version(self, item: Dict[str, Any]) -> Dict[str, Any]:
-        if not item.get("app_version"):
-            inferred = self.extract_app_version_from_path(item.get("file_path", ""))
-            if inferred:
-                item["app_version"] = inferred
+        col_name = str(item.get("collection_name") or "").strip()
+        inferred_app, inferred_ver = self.extract_app_info_from_path(
+            item.get("file_path", ""),
+            collection_name=col_name,
+        )
+        if not item.get("app_version") and inferred_ver:
+            item["app_version"] = inferred_ver
+        if not item.get("app_name"):
+            item["app_name"] = inferred_app or col_name
         return item
 
     def get_history(self, status: Optional[str] = None, collection_id: Optional[str] = None, limit: int = 200) -> List[Dict[str, Any]]:
@@ -165,10 +190,28 @@ class WatcherService:
             log_event("WATCHER", f"⚠️ Erreur lecture historique watchers: {e}", level="WARNING")
             items = []
 
+        # Construire la liste des applications/collections disponibles avant filtrage
+        apps_map: Dict[str, str] = {}
+        for w in self.get_watchers():
+            cid = str(w.get("collection_id") or w.get("collection_name") or "").strip()
+            cname = str(w.get("collection_name") or cid).strip()
+            if cid:
+                apps_map[cid] = cname
+        for it in items:
+            cid = str(it.get("collection_id") or it.get("collection_name") or "").strip()
+            cname = str(it.get("collection_name") or cid).strip()
+            if cid and cid not in apps_map:
+                apps_map[cid] = cname
+
         if status and status.lower() != "all":
             items = [i for i in items if i.get("status") == status.lower()]
-        if collection_id:
-            items = [i for i in items if str(i.get("collection_id")) == str(collection_id)]
+        if collection_id and collection_id.lower() != "all":
+            cid_q = str(collection_id).strip().lower()
+            items = [
+                i for i in items
+                if str(i.get("collection_id") or "").strip().lower() == cid_q
+                or str(i.get("collection_name") or "").strip().lower() == cid_q
+            ]
 
         items = [self._enrich_history_app_version(i) for i in items]
 
@@ -178,6 +221,7 @@ class WatcherService:
                 i for i in items
                 if q in str(i.get("filename", "")).lower()
                 or q in str(i.get("app_version", "")).lower()
+                or q in str(i.get("app_name", "")).lower()
                 or q in str(i.get("collection_name", "")).lower()
                 or q in str(i.get("progress_step", "")).lower()
             ]
@@ -195,6 +239,10 @@ class WatcherService:
             "page": page,
             "page_size": page_size,
             "total_pages": total_pages,
+            "available_collections": [
+                {"id": cid, "name": cname}
+                for cid, cname in sorted(apps_map.items(), key=lambda x: x[1].lower())
+            ],
         }
 
     def save_history(self, history: List[Dict[str, Any]]):
@@ -495,6 +543,39 @@ class WatcherService:
         return {
             "deleted_count": deleted_count,
             "cancelled_count": cancel_res.get("cancelled_count", 0),
+        }
+
+    async def bulk_retry_history_items(self, item_ids: List[str]) -> Dict[str, Any]:
+        """Reprend / relance en masse l'analyse et l'indexation des éléments sélectionnés."""
+        target_ids = [str(i).strip() for i in (item_ids or []) if str(i).strip()]
+        if not target_ids:
+            return {"resumed_count": 0, "skipped_count": 0, "resumed_ids": []}
+
+        history = self.get_history(limit=2000)
+        by_id = {str(h.get("id") or ""): h for h in history}
+
+        resumed_ids: List[str] = []
+        skipped_count = 0
+        for hid in target_ids:
+            item = by_id.get(hid)
+            if not item or item.get("status") == "processing":
+                skipped_count += 1
+                continue
+            ok = await self.retry_history_item(hid)
+            if ok:
+                resumed_ids.append(hid)
+            else:
+                skipped_count += 1
+
+        if resumed_ids:
+            log_event(
+                "WATCHER",
+                f"▶️ [REPRISE EN MASSE] {len(resumed_ids)} analyse(s) relancée(s) sur {len(target_ids)} sélectionnée(s).",
+            )
+        return {
+            "resumed_count": len(resumed_ids),
+            "skipped_count": skipped_count,
+            "resumed_ids": resumed_ids,
         }
 
     def clear_history(self):

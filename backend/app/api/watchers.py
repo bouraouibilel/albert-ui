@@ -310,6 +310,20 @@ async def get_watcher_history_markdown(item_id: str):
         "mtime": stat.st_mtime
     }
 
+@router.post("/history/bulk-retry")
+@router.post("/history/bulk-retry/")
+async def bulk_retry_history_items(payload: BulkHistoryIdsRequest):
+    """Reprend / relance en masse les analyses sélectionnées."""
+    if not payload.item_ids:
+        raise HTTPException(status_code=400, detail="Aucun élément sélectionné.")
+    res = await watcher_service.bulk_retry_history_items(payload.item_ids)
+    return {
+        "status": "success",
+        "message": f"{res['resumed_count']} analyse(s) relancée(s).",
+        **res,
+    }
+
+
 @router.post("/history/bulk-cancel")
 @router.post("/history/bulk-cancel/")
 async def bulk_cancel_history_items(payload: BulkHistoryIdsRequest):

@@ -313,11 +313,13 @@
         }
 
         html[data-theme="official"] .bg-cyan-950,
+        html[data-theme="official"] .bg-cyan-950\/80,
         html[data-theme="official"] .bg-cyan-950\/60,
         html[data-theme="official"] .bg-cyan-950\/30,
         html[data-theme="official"] .bg-cyan-600\/20,
         html[data-theme="official"] .bg-cyan-500\/15,
         html[data-theme="light"] .bg-cyan-950,
+        html[data-theme="light"] .bg-cyan-950\/80,
         html[data-theme="light"] .bg-cyan-950\/60,
         html[data-theme="light"] .bg-cyan-950\/30,
         html[data-theme="light"] .bg-cyan-600\/20,
@@ -421,10 +423,12 @@
         html[data-theme="official"] .border-cyan-500\/30,
         html[data-theme="official"] .border-cyan-500\/35,
         html[data-theme="official"] .border-cyan-800\/40,
+        html[data-theme="official"] .border-cyan-800\/60,
         html[data-theme="light"] .border-cyan-700\/50,
         html[data-theme="light"] .border-cyan-500\/30,
         html[data-theme="light"] .border-cyan-500\/35,
-        html[data-theme="light"] .border-cyan-800\/40 {
+        html[data-theme="light"] .border-cyan-800\/40,
+        html[data-theme="light"] .border-cyan-800\/60 {
             border-color: #7dd3fc !important;
         }
         html[data-theme="official"] .border-amber-500\/30,
@@ -1329,8 +1333,11 @@
                     <div class="flex flex-wrap items-center gap-2">
                         <div class="relative">
                             <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-                            <input type="text" id="watcher-history-search" oninput="onWatcherHistorySearch()" placeholder="Filtrer nom, version app..." class="bg-slate-950 border border-slate-700 text-white rounded-xl pl-8 pr-3 py-1.5 text-xs w-48 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                            <input type="text" id="watcher-history-search" oninput="onWatcherHistorySearch()" placeholder="Filtrer nom, version app..." class="bg-slate-950 border border-slate-700 text-white rounded-xl pl-8 pr-3 py-1.5 text-xs w-44 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
                         </div>
+                        <select id="watcher-history-collection-filter" onchange="onWatcherHistoryCollectionFilter(this.value)" class="bg-slate-950 border border-slate-700 text-slate-200 rounded-xl px-2.5 py-1.5 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none max-w-[190px]" title="Filtrer par application (collection)">
+                            <option value="all">Toutes les applications</option>
+                        </select>
                         <div class="bg-slate-950 border border-slate-800 p-1 rounded-xl flex items-center gap-1 text-xs">
                             <button onclick="filterWatcherHistory('all')" id="w-filter-all" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-medium">Tous</button>
                             <button onclick="filterWatcherHistory('completed')" id="w-filter-completed" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white">Traités</button>
@@ -1357,6 +1364,10 @@
                         <span id="watcher-history-selected-count">0 élément sélectionné</span>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
+                        <button onclick="bulkRetrySelectedWatcherHistory()" id="btn-bulk-retry-wh" class="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5">
+                            <i data-lucide="play" class="w-3.5 h-3.5"></i>
+                            <span id="btn-bulk-retry-wh-label">Reprendre la sélection</span>
+                        </button>
                         <button onclick="bulkCancelSelectedWatcherHistory()" id="btn-bulk-cancel-wh" class="px-3 py-1.5 bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5">
                             <i data-lucide="octagon-x" class="w-3.5 h-3.5"></i>
                             <span id="btn-bulk-cancel-wh-label">Annuler la sélection</span>
@@ -3125,8 +3136,9 @@
                             const safeAttrName = displayName.replace(/"/g, '&quot;');
                             const safeColName = (colName || '').replace(/'/g, "\\'");
                             const isChecked = selectedModalDocsMap.has(String(d.id));
+                            const appLabel = d.app_name || colName || '';
                             const appVerBadge = d.app_version
-                                ? `<span class="px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-300 border border-cyan-800/60 font-mono text-[10px] shrink-0" title="Version applicative">App ${d.app_version}</span>`
+                                ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-950/60 text-cyan-300 border border-cyan-700/50 font-mono text-[10px] font-semibold shrink-0" title="Application & Version">${appLabel ? `${appLabel} · ` : ''}${d.app_version}</span>`
                                 : '';
                             return `
                             <tr class="hover:bg-slate-950/40">
@@ -4236,6 +4248,79 @@
 
         let selectedWatcherHistoryIds = new Set();
         let lastWatcherHistoryPageItems = [];
+        let currentWatcherHistoryCollectionFilter = 'all';
+
+        function onWatcherHistoryCollectionFilter(val) {
+            currentWatcherHistoryCollectionFilter = val || 'all';
+            currentWatcherHistoryPage = 1;
+            renderWatcherHistoryTable();
+        }
+
+        function _syncWatcherHistoryCollectionDropdown(availableCols) {
+            const sel = document.getElementById('watcher-history-collection-filter');
+            if (!sel || !Array.isArray(availableCols)) return;
+            const currentVal = currentWatcherHistoryCollectionFilter || 'all';
+            const optsHtml = '<option value="all">Toutes les applications</option>' +
+                availableCols.map(c => {
+                    const safeId = String(c.id || '').replace(/"/g, '&quot;');
+                    const safeName = String(c.name || c.id || '').replace(/</g, '&lt;');
+                    return `<option value="${safeId}">${safeName}</option>`;
+                }).join('');
+            if (sel.innerHTML !== optsHtml) {
+                sel.innerHTML = optsHtml;
+            }
+            if (Array.from(sel.options).some(o => o.value === currentVal)) {
+                sel.value = currentVal;
+            } else {
+                sel.value = 'all';
+            }
+        }
+
+        async function resumeWatcherHistoryItem(historyId, filename) {
+            try {
+                const res = await fetch(`${API_BASE}/watchers/history/${historyId}/retry`, { method: 'POST' });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                await fetchLiveWatcherData(true);
+            } catch (err) {
+                alert(`Erreur lors de la reprise de l'analyse pour "${filename}" : ${err.message}`);
+            }
+        }
+
+        async function bulkRetrySelectedWatcherHistory() {
+            const itemIds = Array.from(selectedWatcherHistoryIds);
+            if (itemIds.length === 0) return;
+            if (!confirm(`Reprendre / relancer l'analyse pour les ${itemIds.length} élément(s) sélectionné(s) ?`)) return;
+
+            const btn = document.getElementById('btn-bulk-retry-wh');
+            const origHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Reprise...';
+                lucide.createIcons();
+            }
+
+            try {
+                const res = await fetch(`${API_BASE}/watchers/history/bulk-retry`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ item_ids: itemIds })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                selectedWatcherHistoryIds.clear();
+                updateWatcherHistoryBulkBar();
+                await fetchLiveWatcherData(true);
+            } catch (err) {
+                alert(`Erreur lors de la reprise en masse : ${err.message}`);
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = origHtml;
+                    lucide.createIcons();
+                }
+            }
+        }
 
         function updateWatcherHistoryBulkBar() {
             const bar = document.getElementById('watcher-history-bulk-bar');
@@ -4361,12 +4446,18 @@
                     page: String(currentWatcherHistoryPage),
                     page_size: String(currentWatcherHistoryPageSize),
                 });
+                if (currentWatcherHistoryCollectionFilter && currentWatcherHistoryCollectionFilter !== 'all') {
+                    params.set('collection_id', currentWatcherHistoryCollectionFilter);
+                }
                 if (currentWatcherHistorySearch) {
                     params.set('search', currentWatcherHistorySearch);
                 }
                 const res = await fetch(`${API_BASE}/watchers/history/paged?${params.toString()}`);
                 if (!res.ok) return;
                 const payload = await res.json();
+                if (payload.available_collections) {
+                    _syncWatcherHistoryCollectionDropdown(payload.available_collections);
+                }
                 const history = payload.items || [];
                 lastWatcherHistoryPageItems = history;
                 const total = payload.total || 0;
@@ -4412,8 +4503,9 @@
                                 const dt = h.started_at ? new Date(h.started_at).toLocaleTimeString() : '';
                                 const safeFilename = (h.filename || '').replace(/'/g, "\\'");
                                 const isChecked = selectedWatcherHistoryIds.has(String(h.id));
+                                const appLabel = h.app_name || h.collection_name || '';
                                 const appVerBadge = h.app_version
-                                    ? `<span class="px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-300 border border-cyan-800/60 font-mono text-[10px] shrink-0" title="Version applicative">App ${h.app_version}</span>`
+                                    ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-950/60 text-cyan-300 border border-cyan-700/50 font-mono text-[10px] font-semibold shrink-0" title="Application & Version">${appLabel ? `${appLabel} · ` : ''}${h.app_version}</span>`
                                     : '';
                                 return `
                                     <tr class="hover:bg-slate-950/40">
@@ -4436,6 +4528,10 @@
                                                 ${h.status === 'processing' ? `
                                                     <button onclick="cancelWatcherHistoryItem('${h.id}', '${safeFilename}')" class="px-2.5 py-1 bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/40 rounded-lg text-[11px] font-medium transition flex items-center gap-1" title="Annuler l'indexation en cours de ce document">
                                                         <i data-lucide="octagon-x" class="w-3 h-3"></i> Annuler
+                                                    </button>
+                                                ` : (h.status === 'cancelled' || h.status === 'error') ? `
+                                                    <button onclick="resumeWatcherHistoryItem('${h.id}', '${safeFilename}')" class="px-2.5 py-1 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 rounded-lg text-[11px] font-semibold transition flex items-center gap-1" title="Reprendre l'analyse et l'indexation de ce fichier">
+                                                        <i data-lucide="play" class="w-3 h-3"></i> Reprendre
                                                     </button>
                                                 ` : `
                                                     <button onclick="retryWatcherHistoryItem('${h.id}', '${safeFilename}')" class="px-2.5 py-1 bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/30 rounded-lg text-[11px] font-medium transition flex items-center gap-1" title="Re-convertir (.md) et ré-indexer ce fichier">
