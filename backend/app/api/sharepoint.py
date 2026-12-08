@@ -1,6 +1,6 @@
 from pathlib import Path
 import fnmatch
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any, List
 
@@ -51,6 +51,7 @@ class SharePointSimulateRequest(BaseModel):
     drive_name: Optional[str] = Field(None, description="Nom de la bibliothèque (défaut: Documents)")
     folder_path: Optional[str] = Field("", description="Chemin du dossier distant dans la bibliothèque")
     recursive: bool = Field(True, description="Parcourir les sous-dossiers")
+    deep: bool = Field(False, description="False = 1er niveau uniquement (rapide), True = parcours complet de tous les sous-dossiers et fichiers")
     filter_pattern: Optional[str] = Field("*", description="Filtre sur le nom de fichier")
     min_version_folder: Optional[str] = Field("", description="Seuil de version min. des répertoires (ex: 2027.0)")
     max_versions_per_doc: Optional[int] = Field(3, ge=0, le=50, description="Nombre max de versions récentes par document")
@@ -134,14 +135,16 @@ async def browse_sharepoint_folder(payload: SharePointBrowseRequest):
 
 @router.post("/simulate", response_model=Dict[str, Any])
 @router.post("/simulate/", response_model=Dict[str, Any])
-async def simulate_sharepoint_scan(payload: SharePointSimulateRequest):
+async def simulate_sharepoint_scan(payload: SharePointSimulateRequest, request: Request):
     """
-    Simulation à blanc (sans téléchargement ni indexation) des répertoires et documents
-    qui seront scannés avec la configuration SharePoint saisie.
+    Simulation à blanc (sans téléchargement ni indexation) des répertoires qui seront scannés.
+    - `deep=False` (défaut) : inspecte uniquement le 1er niveau (quasi instantané).
+    - `deep=True` : parcourt toute l'arborescence retenue et applique les filtres fichiers/versions.
+    Interrompt proprement si le client annule la requête.
     """
     overrides = payload.model_dump(
         exclude={
-            "site_url", "drive_name", "folder_path", "recursive",
+            "site_url", "drive_name", "folder_path", "recursive", "deep",
             "filter_pattern", "min_version_folder", "max_versions_per_doc",
         },
         exclude_none=True,
@@ -154,10 +157,12 @@ async def simulate_sharepoint_scan(payload: SharePointSimulateRequest):
 
     try:
         site = await sharepoint_client.resolve_site(creds, payload.site_url)
+        if await request.is_disconnected():
+            return {"status": "cancelled", "message": "Simulation arrêtée."}
         drive = await sharepoint_client.resolve_drive(creds, site["id"], payload.drive_name or None)
         site_base_url = site.get("site_base_url") or site.get("web_url")
 
-        # 1. Inspecter les sous-dossiers de premier niveau pour détailler retenus vs ignorés
+        # 1. Inspecter les sous-dossiers de premier niveau (rapide : 1 seul appel)
         root_children = await sharepoint_client.list_folder_children(
             creds=creds,
             drive_id=drive["id"],
@@ -165,7 +170,8 @@ async def simulate_sharepoint_scan(payload: SharePointSimulateRequest):
             site_base_url=site_base_url,
         )
         top_folders = root_children.get("folders", [])
-        root_files_count = len(root_children.get("files", []))
+        root_files = root_children.get("files", [])
+        root_files_count = len(root_files)
 
         retained_top_folders: List[Dict[str, Any]] = []
         ignored_top_folders: List[Dict[str, Any]] = []
@@ -175,21 +181,66 @@ async def simulate_sharepoint_scan(payload: SharePointSimulateRequest):
                 fname = f.get("name", "")
                 vt = sharepoint_client.parse_version_folder(fname)
                 if vt is not None and sharepoint_client.compare_version_tuples(vt, min_ver) >= 0:
-                    retained_top_folders.append({"name": fname, "path": f.get("path", fname), "version": list(vt)})
+                    retained_top_folders.append({
+                        "name": fname,
+                        "path": f.get("path", fname),
+                        "version": list(vt),
+                        "child_count": f.get("child_count", 0),
+                    })
                 else:
                     reason = (
                         f"version < {min_ver_raw}" if vt is not None else "hors motif de version"
                     )
-                    ignored_top_folders.append({"name": fname, "path": f.get("path", fname), "reason": reason})
+                    ignored_top_folders.append({
+                        "name": fname,
+                        "path": f.get("path", fname),
+                        "reason": reason,
+                        "child_count": f.get("child_count", 0),
+                    })
             retained_top_folders.sort(key=lambda x: tuple(x["version"]), reverse=True)
         else:
             for f in top_folders:
                 if payload.recursive:
-                    retained_top_folders.append({"name": f.get("name", ""), "path": f.get("path", "")})
+                    retained_top_folders.append({
+                        "name": f.get("name", ""),
+                        "path": f.get("path", ""),
+                        "child_count": f.get("child_count", 0),
+                    })
                 else:
-                    ignored_top_folders.append({"name": f.get("name", ""), "path": f.get("path", ""), "reason": "sous-dossiers désactivés"})
+                    ignored_top_folders.append({
+                        "name": f.get("name", ""),
+                        "path": f.get("path", ""),
+                        "reason": "sous-dossiers désactivés",
+                        "child_count": f.get("child_count", 0),
+                    })
 
-        # 2. Lister les fichiers qui seront réellement parcourus (sans rien télécharger)
+        # Mode rapide 1er niveau uniquement (par défaut)
+        if not payload.deep:
+            return {
+                "status": "success",
+                "mode": "top_level",
+                "api_mode": creds.get("api_mode", "rest"),
+                "site_name": site.get("name", ""),
+                "drive_name": drive.get("name", ""),
+                "folder_path": payload.folder_path or "",
+                "min_version_folder": min_ver_raw,
+                "max_versions_per_doc": max_versions,
+                "root_files_count": root_files_count,
+                "root_files_ignored": root_files_count if min_ver is not None else 0,
+                "retained_top_folders": retained_top_folders,
+                "ignored_top_folders": ignored_top_folders,
+                "scanned_directories": [],
+                "stats": {
+                    "retained_top_folders_count": len(retained_top_folders),
+                    "ignored_top_folders_count": len(ignored_top_folders),
+                    "root_files_count": root_files_count,
+                },
+            }
+
+        if await request.is_disconnected():
+            return {"status": "cancelled", "message": "Simulation arrêtée."}
+
+        # 2. Mode approfondi : lister les fichiers qui seront réellement parcourus (sans rien télécharger)
         remote_files = await sharepoint_client.list_files(
             creds=creds,
             drive_id=drive["id"],
@@ -198,6 +249,9 @@ async def simulate_sharepoint_scan(payload: SharePointSimulateRequest):
             site_base_url=site_base_url,
             min_version_folder=min_ver_raw or None,
         )
+
+        if await request.is_disconnected():
+            return {"status": "cancelled", "message": "Simulation arrêtée."}
 
         # 3. Appliquer le filtre extensions + motif
         matching_files = []
@@ -241,17 +295,21 @@ async def simulate_sharepoint_scan(payload: SharePointSimulateRequest):
 
         return {
             "status": "success",
+            "mode": "deep",
             "api_mode": creds.get("api_mode", "rest"),
             "site_name": site.get("name", ""),
             "drive_name": drive.get("name", ""),
             "folder_path": payload.folder_path or "",
             "min_version_folder": min_ver_raw,
             "max_versions_per_doc": max_versions,
+            "root_files_count": root_files_count,
             "root_files_ignored": root_files_count if min_ver is not None else 0,
             "retained_top_folders": retained_top_folders,
             "ignored_top_folders": ignored_top_folders,
             "scanned_directories": scanned_directories,
             "stats": {
+                "retained_top_folders_count": len(retained_top_folders),
+                "ignored_top_folders_count": len(ignored_top_folders),
                 "total_remote_files": len(remote_files),
                 "matching_before_dedup": raw_matching_count,
                 "retained_files": len(kept_files),

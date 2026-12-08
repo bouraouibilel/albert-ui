@@ -1995,22 +1995,30 @@
                 </details>
                 <!-- Zone de résultat de la simulation à blanc (avant validation) -->
                 <div id="w-sp-simulation-box" class="hidden bg-slate-950 border border-cyan-700/50 rounded-xl p-3.5 space-y-3">
-                    <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
                         <span class="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
-                            <i data-lucide="radar" class="w-4 h-4"></i> Résultat de la simulation (lecture seule, aucun téléchargement)
+                            <i data-lucide="radar" class="w-4 h-4"></i>
+                            <span id="w-sp-simulation-title">Simulation 1er niveau (lecture seule)</span>
                         </span>
-                        <button type="button" onclick="document.getElementById('w-sp-simulation-box').classList.add('hidden')" class="text-slate-400 hover:text-white p-0.5 rounded" aria-label="Fermer la simulation">
-                            <i data-lucide="x" class="w-3.5 h-3.5"></i>
-                        </button>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" id="btn-w-sp-stop-sim" onclick="stopSharePointSimulation()" class="hidden px-2.5 py-1 bg-rose-950/40 hover:bg-rose-900/60 text-rose-400 border border-rose-800/60 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition">
+                                <i data-lucide="octagon-x" class="w-3 h-3"></i> Arrêter
+                            </button>
+                            <button type="button" onclick="stopSharePointSimulation(true); document.getElementById('w-sp-simulation-box').classList.add('hidden')" class="text-slate-400 hover:text-white p-0.5 rounded" aria-label="Fermer la simulation">
+                                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
                     </div>
                     <div id="w-sp-simulation-content" class="space-y-2.5 text-xs"></div>
                 </div>
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
-                <button type="button" id="btn-w-sp-simulate" onclick="simulateSharePointWatcherModal()" class="hidden px-3.5 py-2 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 border border-cyan-700/50 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 transition" title="Simuler les répertoires et documents qui seront scannés avant d'enregistrer">
-                    <i data-lucide="radar" class="w-3.5 h-3.5"></i> Simuler le scan
-                </button>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="btn-w-sp-simulate" onclick="simulateSharePointWatcherModal(false)" class="hidden px-3.5 py-2 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 border border-cyan-700/50 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 transition" title="Simuler d'abord les répertoires du 1er niveau (rapide, sans téléchargement)">
+                        <i data-lucide="radar" class="w-3.5 h-3.5"></i> Simuler (1er niveau)
+                    </button>
+                </div>
                 <div class="flex items-center gap-3 ml-auto">
                     <button onclick="closeCreateWatcherModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white rounded-xl border border-slate-700/60 hover:bg-slate-800 transition">Annuler</button>
                     <button onclick="createWatcherSubmit()" id="btn-create-watcher-submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium rounded-xl">Enregistrer & Démarrer l'Écoute</button>
@@ -4885,6 +4893,7 @@
         }
 
         function closeCreateWatcherModal() {
+            stopSharePointSimulation(true);
             editingWatcherId = null;
             document.getElementById('modal-create-watcher').classList.add('hidden');
         }
@@ -4966,18 +4975,49 @@
             }
         }
 
-        async function simulateSharePointWatcherModal() {
+        let spSimulationAbortController = null;
+
+        function stopSharePointSimulation(silent = false) {
+            if (spSimulationAbortController) {
+                try { spSimulationAbortController.abort(); } catch (e) {}
+                spSimulationAbortController = null;
+            }
+            const stopBtn = document.getElementById('btn-w-sp-stop-sim');
+            if (stopBtn) stopBtn.classList.add('hidden');
+            if (!silent) {
+                const simContent = document.getElementById('w-sp-simulation-content');
+                if (simContent) {
+                    simContent.innerHTML = '<div class="p-3 rounded-lg bg-amber-950/40 border border-amber-800/60 text-amber-300 text-xs flex items-center gap-2"><i data-lucide="octagon-x" class="w-4 h-4 shrink-0"></i> Simulation arrêtée par l\'utilisateur.</div>';
+                    lucide.createIcons();
+                }
+            }
+        }
+
+        async function simulateSharePointWatcherModal(deep = false) {
             const siteUrl = document.getElementById('w-sp-site-url').value.trim();
             if (!siteUrl) return alert("Veuillez saisir l'URL du site SharePoint avant de lancer la simulation.");
 
+            // Interrompre une éventuelle simulation précédente
+            stopSharePointSimulation(true);
+            spSimulationAbortController = new AbortController();
+            const currentController = spSimulationAbortController;
+
             const simBox = document.getElementById('w-sp-simulation-box');
+            const simTitle = document.getElementById('w-sp-simulation-title');
             const simContent = document.getElementById('w-sp-simulation-content');
             const btn = document.getElementById('btn-w-sp-simulate');
+            const stopBtn = document.getElementById('btn-w-sp-stop-sim');
             const origHtml = btn ? btn.innerHTML : '';
 
             if (simBox) simBox.classList.remove('hidden');
+            if (simTitle) {
+                simTitle.textContent = deep
+                    ? 'Simulation complète (tous les sous-dossiers & fichiers)'
+                    : 'Simulation 1er niveau (rapide, lecture seule)';
+            }
+            if (stopBtn) stopBtn.classList.remove('hidden');
             if (simContent) {
-                simContent.innerHTML = '<div class="py-4 text-center text-slate-400 flex items-center justify-center gap-2"><i data-lucide="loader-2" class="w-4 h-4 animate-spin text-cyan-400"></i> Analyse de l\'arborescence SharePoint en cours (sans téléchargement)...</div>';
+                simContent.innerHTML = `<div class="py-4 text-center text-slate-400 flex items-center justify-center gap-2"><i data-lucide="loader-2" class="w-4 h-4 animate-spin text-cyan-400"></i> ${deep ? 'Analyse complète de tous les sous-dossiers SharePoint en cours...' : 'Lecture des répertoires de 1er niveau en cours...'}</div>`;
             }
             if (btn) {
                 btn.disabled = true;
@@ -4990,6 +5030,7 @@
                 drive_name: document.getElementById('w-sp-drive-name').value.trim() || null,
                 folder_path: document.getElementById('w-sp-remote-folder').value.trim(),
                 recursive: document.getElementById('w-sp-recursive').checked,
+                deep: Boolean(deep),
                 filter_pattern: document.getElementById('w-sp-filter').value.trim() || '*',
                 min_version_folder: document.getElementById('w-sp-min-version').value.trim(),
                 max_versions_per_doc: Math.max(0, parseInt(document.getElementById('w-sp-max-versions').value || '3', 10) || 0),
@@ -5013,7 +5054,8 @@
                 const res = await fetch(`${API_BASE}/sharepoint/simulate`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
+                    body: JSON.stringify(payload),
+                    signal: currentController.signal,
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
@@ -5024,62 +5066,104 @@
                 const scannedDirs = data.scanned_directories || [];
 
                 const retainedPills = retainedTop.length > 0
-                    ? retainedTop.map(f => `<span class="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono text-[10px]">✓ ${esc(f.name)}</span>`).join('')
-                    : '<span class="text-[11px] text-slate-500">Aucun sous-dossier de version retenu</span>';
+                    ? retainedTop.map(f => `<span class="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono text-[10px]">✓ ${esc(f.name)}${f.child_count ? ` (${f.child_count})` : ''}</span>`).join('')
+                    : '<span class="text-[11px] text-slate-500">Aucun sous-dossier retenu au 1er niveau</span>';
 
                 const ignoredPills = ignoredTop.length > 0
                     ? ignoredTop.map(f => `<span class="px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 border border-slate-700 font-mono text-[10px] line-through" title="${esc(f.reason)}">✕ ${esc(f.name)}</span>`).join('')
                     : '';
 
-                const dirsListHtml = scannedDirs.length > 0
-                    ? scannedDirs.map(d => `
-                        <details class="bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-1.5">
-                            <summary class="cursor-pointer select-none flex items-center justify-between gap-2 text-[11px]">
-                                <span class="font-mono text-cyan-300 truncate">📂 ${esc(d.directory)}</span>
-                                <span class="px-1.5 py-0.5 rounded bg-blue-600/20 text-blue-300 font-mono text-[10px] shrink-0">${d.file_count} fichier(s)</span>
-                            </summary>
-                            <ul class="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-0.5 text-[10px] text-slate-400 font-mono pl-3">
-                                ${(d.sample_files || []).map(fn => `<li class="truncate">• ${esc(fn)}</li>`).join('')}
-                                ${d.file_count > (d.sample_files || []).length ? `<li class="text-slate-500 italic">… et ${d.file_count - d.sample_files.length} autre(s)</li>` : ''}
-                            </ul>
-                        </details>
-                    `).join('')
-                    : '<p class="text-[11px] text-amber-300 py-2">Aucun fichier éligible trouvé avec ces filtres.</p>';
-
-                simContent.innerHTML = `
-                    <div class="grid grid-cols-3 gap-2 text-center">
-                        <div class="bg-slate-900 border border-slate-800 rounded-lg p-2">
-                            <span class="block text-[10px] text-slate-400">Dossiers scannés</span>
-                            <span class="text-sm font-bold text-white">${st.scanned_directories_count || 0}</span>
+                if (data.mode === 'top_level') {
+                    simContent.innerHTML = `
+                        <div class="grid grid-cols-3 gap-2 text-center">
+                            <div class="bg-slate-900 border border-slate-800 rounded-lg p-2">
+                                <span class="block text-[10px] text-slate-400">Dossiers retenus</span>
+                                <span class="text-sm font-bold text-emerald-400">${st.retained_top_folders_count || 0}</span>
+                            </div>
+                            <div class="bg-slate-900 border border-slate-800 rounded-lg p-2">
+                                <span class="block text-[10px] text-slate-400">Dossiers ignorés</span>
+                                <span class="text-sm font-bold text-slate-300">${st.ignored_top_folders_count || 0}</span>
+                            </div>
+                            <div class="bg-slate-900 border border-slate-800 rounded-lg p-2">
+                                <span class="block text-[10px] text-slate-400">Fichiers racine</span>
+                                <span class="text-sm font-bold text-amber-400">${data.root_files_ignored ? `${data.root_files_ignored} ignoré(s)` : (st.root_files_count || 0)}</span>
+                            </div>
                         </div>
-                        <div class="bg-slate-900 border border-slate-800 rounded-lg p-2">
-                            <span class="block text-[10px] text-slate-400">Fichiers retenus</span>
-                            <span class="text-sm font-bold text-emerald-400">${st.retained_files || 0}</span>
-                        </div>
-                        <div class="bg-slate-900 border border-slate-800 rounded-lg p-2">
-                            <span class="block text-[10px] text-slate-400">Écartés (doublons/v.)</span>
-                            <span class="text-sm font-bold text-amber-400">${(st.exact_dups_removed || 0) + (st.older_versions_removed || 0)}</span>
-                        </div>
-                    </div>
 
-                    <div class="space-y-1.5">
-                        <div class="text-[11px] font-semibold text-slate-300">Répertoires premier niveau retenus :</div>
-                        <div class="flex flex-wrap gap-1.5">${retainedPills}</div>
-                        ${ignoredPills ? `
-                            <div class="text-[11px] font-semibold text-slate-400 pt-1">Répertoires ignorés${data.root_files_ignored ? ` (+ ${data.root_files_ignored} fichier(s) racine ignoré(s))` : ''} :</div>
-                            <div class="flex flex-wrap gap-1.5">${ignoredPills}</div>
-                        ` : ''}
-                    </div>
+                        <div class="space-y-1.5">
+                            <div class="text-[11px] font-semibold text-slate-300">Répertoires 1er niveau qui seront scannés :</div>
+                            <div class="flex flex-wrap gap-1.5">${retainedPills}</div>
+                            ${ignoredPills ? `
+                                <div class="text-[11px] font-semibold text-slate-400 pt-1">Répertoires 1er niveau ignorés :</div>
+                                <div class="flex flex-wrap gap-1.5">${ignoredPills}</div>
+                            ` : ''}
+                        </div>
 
-                    <div class="space-y-1.5">
-                        <div class="text-[11px] font-semibold text-slate-300">Arborescence qui sera scannée (${scannedDirs.length} dossier(s)) :</div>
-                        <div class="max-h-44 overflow-y-auto custom-scrollbar space-y-1 pr-1">${dirsListHtml}</div>
-                    </div>
-                `;
+                        <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 flex-wrap">
+                            <span class="text-[10px] text-slate-400">Aperçu rapide limité au 1er niveau.</span>
+                            <button type="button" onclick="simulateSharePointWatcherModal(true)" class="px-3 py-1.5 bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/30 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 transition">
+                                <i data-lucide="folder-tree" class="w-3.5 h-3.5"></i> Simuler en profondeur (tous les fichiers)
+                            </button>
+                        </div>
+                    `;
+                } else {
+                    const dirsListHtml = scannedDirs.length > 0
+                        ? scannedDirs.map(d => `
+                            <details class="bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                                <summary class="cursor-pointer select-none flex items-center justify-between gap-2 text-[11px]">
+                                    <span class="font-mono text-cyan-300 truncate">📂 ${esc(d.directory)}</span>
+                                    <span class="px-1.5 py-0.5 rounded bg-blue-600/20 text-blue-300 font-mono text-[10px] shrink-0">${d.file_count} fichier(s)</span>
+                                </summary>
+                                <ul class="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-0.5 text-[10px] text-slate-400 font-mono pl-3">
+                                    ${(d.sample_files || []).map(fn => `<li class="truncate">• ${esc(fn)}</li>`).join('')}
+                                    ${d.file_count > (d.sample_files || []).length ? `<li class="text-slate-500 italic">… et ${d.file_count - d.sample_files.length} autre(s)</li>` : ''}
+                                </ul>
+                            </details>
+                        `).join('')
+                        : '<p class="text-[11px] text-amber-300 py-2">Aucun fichier éligible trouvé avec ces filtres.</p>';
+
+                    simContent.innerHTML = `
+                        <div class="grid grid-cols-3 gap-2 text-center">
+                            <div class="bg-slate-900 border border-slate-800 rounded-lg p-2">
+                                <span class="block text-[10px] text-slate-400">Dossiers scannés</span>
+                                <span class="text-sm font-bold text-white">${st.scanned_directories_count || 0}</span>
+                            </div>
+                            <div class="bg-slate-900 border border-slate-800 rounded-lg p-2">
+                                <span class="block text-[10px] text-slate-400">Fichiers retenus</span>
+                                <span class="text-sm font-bold text-emerald-400">${st.retained_files || 0}</span>
+                            </div>
+                            <div class="bg-slate-900 border border-slate-800 rounded-lg p-2">
+                                <span class="block text-[10px] text-slate-400">Écartés (doublons/v.)</span>
+                                <span class="text-sm font-bold text-amber-400">${(st.exact_dups_removed || 0) + (st.older_versions_removed || 0)}</span>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <div class="text-[11px] font-semibold text-slate-300">Répertoires 1er niveau retenus :</div>
+                            <div class="flex flex-wrap gap-1.5">${retainedPills}</div>
+                            ${ignoredPills ? `
+                                <div class="text-[11px] font-semibold text-slate-400 pt-1">Répertoires ignorés${data.root_files_ignored ? ` (+ ${data.root_files_ignored} fichier(s) racine ignoré(s))` : ''} :</div>
+                                <div class="flex flex-wrap gap-1.5">${ignoredPills}</div>
+                            ` : ''}
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <div class="text-[11px] font-semibold text-slate-300">Arborescence qui sera scannée (${scannedDirs.length} dossier(s)) :</div>
+                            <div class="max-h-44 overflow-y-auto custom-scrollbar space-y-1 pr-1">${dirsListHtml}</div>
+                        </div>
+                    `;
+                }
                 lucide.createIcons();
             } catch (err) {
+                if (err && err.name === 'AbortError') {
+                    return;
+                }
                 simContent.innerHTML = `<div class="p-3 rounded-lg bg-rose-950/40 border border-rose-800/60 text-rose-300 text-xs">❌ Erreur de simulation : ${esc(err.message)}</div>`;
             } finally {
+                if (spSimulationAbortController === currentController) {
+                    spSimulationAbortController = null;
+                }
+                if (stopBtn) stopBtn.classList.add('hidden');
                 if (btn) {
                     btn.disabled = false;
                     btn.innerHTML = origHtml;
