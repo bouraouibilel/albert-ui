@@ -28,6 +28,7 @@ class WatcherService:
     """
     def __init__(self):
         self._is_running = False
+        self._is_shutting_down = False
         self._task: Optional[asyncio.Task] = None
         self._scan_lock = asyncio.Lock()
         self._semaphore = asyncio.Semaphore(2)  # Jusqu'à 2 conversions en parallèle pour ne pas saturer l'API
@@ -38,7 +39,38 @@ class WatcherService:
         self._cancelled_task_ids: Set[str] = set()
         self._sp_syncing_ids: Set[str] = set()
         self._cancel_sp_sync_ids: Set[str] = set()
+        self._last_recovery_summary: Dict[str, Any] = {}
         self._ensure_storage_files()
+
+    @staticmethod
+    def _write_json_atomic(path: str, data: Any):
+        """Écriture atomique JSON (fichier temporaire + os.replace) pour éviter toute corruption en cas d'arrêt brutal."""
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp_path = f"{path}.tmp.{os.getpid()}.{uuid.uuid4().hex[:6]}"
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, path)
+        except Exception:
+            try:
+                if os.path.exists(tmp_path):
+                    os.unlink(tmp_path)
+            except Exception:
+                pass
+            raise
+
+    def _load_all_history(self) -> List[Dict[str, Any]]:
+        """Charge l'intégralité de l'historique sans troncature."""
+        self._ensure_storage_files()
+        try:
+            with open(WATCHERS_HISTORY_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data if isinstance(data, list) else []
+        except Exception as e:
+            log_event("WATCHER", f"⚠️ Erreur lecture historique watchers: {e}", level="WARNING")
+            return []
 
     def _ensure_storage_files(self):
         os.makedirs(settings.STORAGE_DIR, exist_ok=True)
@@ -64,8 +96,7 @@ class WatcherService:
 
     def _save_sp_sync_state(self, state: Dict[str, Dict[str, Any]]):
         self._ensure_storage_files()
-        with open(SHAREPOINT_SYNC_STATE_FILE, "w", encoding="utf-8") as f:
-            json.dump(state, f, indent=2, ensure_ascii=False)
+        self._write_json_atomic(SHAREPOINT_SYNC_STATE_FILE, state)
 
     @staticmethod
     def sanitize_watcher_for_api(watcher: Dict[str, Any]) -> Dict[str, Any]:
@@ -94,8 +125,7 @@ class WatcherService:
 
     def save_watchers(self, watchers: List[Dict[str, Any]]):
         self._ensure_storage_files()
-        with open(WATCHERS_CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(watchers, f, indent=2, ensure_ascii=False)
+        self._write_json_atomic(WATCHERS_CONFIG_FILE, watchers)
 
     @staticmethod
     def extract_app_info_from_path(
@@ -247,11 +277,10 @@ class WatcherService:
 
     def save_history(self, history: List[Dict[str, Any]]):
         self._ensure_storage_files()
-        with open(WATCHERS_HISTORY_FILE, "w", encoding="utf-8") as f:
-            json.dump(history, f, indent=2, ensure_ascii=False)
+        self._write_json_atomic(WATCHERS_HISTORY_FILE, history)
 
     def _update_history_item(self, item_id: str, updates: Dict[str, Any]):
-        history = self.get_history(limit=2000)
+        history = self._load_all_history()
         found = False
         for item in history:
             if item.get("id") == item_id:
@@ -620,16 +649,135 @@ class WatcherService:
             log_event("WATCHER", f"🔄 {removed_count} entrée(s) d'historique libérée(s) suite à la suppression de '{filename or document_id}'.")
         return removed_count
 
+    async def recover_interrupted_jobs(self) -> Dict[str, Any]:
+        """
+        Détecte et reprend automatiquement au démarrage du serveur :
+        1. Les jobs de conversion/indexation restés au statut 'processing' lors d'un redémarrage ou déploiement.
+        2. Les synchronisations SharePoint interrompues au statut 'syncing'.
+        """
+        now_iso = datetime.datetime.now().isoformat()
+        history = self._load_all_history()
+        resumed_jobs: List[Tuple[Dict[str, Any], Tuple[str, int, int]]] = []
+        missing_files = 0
+        history_modified = False
+
+        for item in history:
+            if item.get("status") != "processing":
+                continue
+            item_id = item.get("id")
+            if not item_id or item_id in self._active_task_ids:
+                continue
+
+            file_path = item.get("file_path") or ""
+            if not file_path or not os.path.isfile(file_path):
+                item.update({
+                    "status": "error",
+                    "progress_step": "Erreur (fichier introuvable)",
+                    "error_message": "Reprise impossible après redémarrage : fichier source introuvable sur le disque.",
+                    "completed_at": now_iso,
+                })
+                missing_files += 1
+                history_modified = True
+                continue
+
+            try:
+                stat = os.stat(file_path)
+                file_key = (os.path.normcase(os.path.normpath(file_path)), int(stat.st_mtime), stat.st_size)
+            except Exception as e:
+                item.update({
+                    "status": "error",
+                    "progress_step": "Erreur",
+                    "error_message": f"Reprise impossible après redémarrage : {e}",
+                    "completed_at": now_iso,
+                })
+                missing_files += 1
+                history_modified = True
+                continue
+
+            if file_key in self._active_file_keys:
+                continue
+
+            self._cancelled_task_ids.discard(item_id)
+            self._active_file_keys.add(file_key)
+            self._active_task_ids.add(item_id)
+            self._active_item_meta[item_id] = {
+                "file_key": file_key,
+                "watcher_id": item.get("watcher_id"),
+                "collection_id": str(item.get("collection_id") or ""),
+                "filename": item.get("filename") or Path(file_path).name,
+            }
+
+            item["status"] = "processing"
+            item["progress_step"] = "Reprise automatique après redémarrage..."
+            item["error_message"] = None
+            item["completed_at"] = None
+            item["resumed_count"] = int(item.get("resumed_count") or 0) + 1
+            item["last_resumed_at"] = now_iso
+            history_modified = True
+            resumed_jobs.append((item, file_key))
+
+        if history_modified:
+            self.save_history(history)
+
+        for item, f_key in resumed_jobs:
+            task = asyncio.create_task(self._process_file_worker(item, f_key))
+            self._active_tasks[item["id"]] = task
+
+        # Reprise des synchronisations SharePoint interrompues ('syncing')
+        watchers = self.get_watchers()
+        watchers_modified = False
+        resumed_sp_ids: List[str] = []
+        for w in watchers:
+            if w.get("source_type") != "sharepoint":
+                continue
+            if w.get("last_sync_status") == "syncing":
+                wid = w.get("id")
+                if w.get("enabled", True) and wid and wid not in self._sp_syncing_ids:
+                    resumed_sp_ids.append(wid)
+                else:
+                    w["last_sync_status"] = "idle"
+                    watchers_modified = True
+
+        if watchers_modified:
+            self.save_watchers(watchers)
+
+        for wid in resumed_sp_ids:
+            asyncio.create_task(self.sync_sharepoint_watcher(wid))
+
+        summary = {
+            "recovered_at": now_iso,
+            "resumed_jobs": len(resumed_jobs),
+            "missing_files": missing_files,
+            "resumed_sharepoint_syncs": len(resumed_sp_ids),
+        }
+        self._last_recovery_summary = summary
+
+        if resumed_jobs or missing_files or resumed_sp_ids:
+            log_event(
+                "WATCHER",
+                f"♻️ [REPRISE DÉMARRAGE] {len(resumed_jobs)} job(s) d'indexation repris, "
+                f"{len(resumed_sp_ids)} synchro(s) SharePoint relancée(s)"
+                + (f", {missing_files} fichier(s) source introuvable(s)" if missing_files else "")
+                + ".",
+            )
+        return summary
+
     async def start_background_listener(self):
-        """Démarre la boucle de surveillance périodique en arrière-plan."""
+        """Démarre la boucle de surveillance périodique en arrière-plan et reprend les jobs interrompus."""
         if self._is_running:
             return
+        self._is_shutting_down = False
         self._is_running = True
+        try:
+            await self.recover_interrupted_jobs()
+        except Exception as e:
+            log_event("WATCHER", f"⚠️ Erreur lors de la reprise des jobs au démarrage: {e}", level="WARNING")
         self._task = asyncio.create_task(self._listener_loop())
         log_event("WATCHER", "🟢 Service Listener d'écoute automatique des répertoires démarré (Fréquence : 2.5s).")
 
     async def stop_background_listener(self):
-        """Arrête la boucle de surveillance."""
+        """Arrête proprement la boucle de surveillance tout en préservant les jobs en cours pour reprise au redémarrage."""
+        self._is_shutting_down = True
         self._is_running = False
         if self._task and not self._task.done():
             self._task.cancel()
@@ -637,6 +785,22 @@ class WatcherService:
                 await self._task
             except asyncio.CancelledError:
                 pass
+
+        # Interrompre proprement les workers actifs sans les marquer 'cancelled' afin qu'ils reprennent au redémarrage
+        pending_tasks = [t for t in self._active_tasks.values() if t and not t.done()]
+        if pending_tasks:
+            log_event(
+                "WATCHER",
+                f"⏸️ [ARRÊT SERVEUR] Mise en pause de {len(pending_tasks)} job(s) en cours pour reprise automatique au redémarrage...",
+                level="WARNING",
+            )
+            for t in pending_tasks:
+                t.cancel()
+            try:
+                await asyncio.wait_for(asyncio.gather(*pending_tasks, return_exceptions=True), timeout=5.0)
+            except asyncio.TimeoutError:
+                pass
+
         log_event("WATCHER", "🔴 Service Listener arrêté.")
 
     async def _listener_loop(self):
@@ -911,7 +1075,12 @@ class WatcherService:
             skipped_count = 0
             dedup_skipped_count = 0
 
+            interrupted_by_shutdown = False
             for rf in matching_files:
+                if self._is_shutting_down:
+                    interrupted_by_shutdown = True
+                    log_event("SHAREPOINT", f"⏸️ [ARRÊT SERVEUR] Synchronisation SharePoint mise en pause pour #{watcher_id} (reprise automatique au redémarrage).", level="WARNING")
+                    break
                 if watcher_id in self._cancel_sp_sync_ids:
                     log_event("SHAREPOINT", f"🛑 [ANNULÉ] Synchronisation SharePoint interrompue pour le watcher #{watcher_id}", level="WARNING")
                     break
@@ -969,6 +1138,14 @@ class WatcherService:
             all_state[watcher_id] = watcher_state
             self._save_sp_sync_state(all_state)
 
+            if interrupted_by_shutdown or self._is_shutting_down:
+                # Garder last_sync_status='syncing' pour relancer automatiquement la synchro au redémarrage
+                return {
+                    "status": "paused_for_restart",
+                    "watcher_id": watcher_id,
+                    "downloaded_count": downloaded_count,
+                }
+
             now_iso = datetime.datetime.now().isoformat()
             self._update_watcher_fields(watcher_id, {
                 "last_sync_at": now_iso,
@@ -1002,6 +1179,15 @@ class WatcherService:
                 "skipped_count": skipped_count,
                 "ingested_count": ingested,
             }
+        except asyncio.CancelledError:
+            if self._is_shutting_down:
+                log_event("SHAREPOINT", f"⏸️ [ARRÊT SERVEUR] Synchronisation SharePoint #{watcher_id} interrompue — reprise automatique au redémarrage.", level="WARNING")
+                return {"status": "paused_for_restart", "watcher_id": watcher_id}
+            self._update_watcher_fields(watcher_id, {
+                "last_sync_status": "idle",
+                "last_sync_error": None,
+            })
+            return {"status": "cancelled", "watcher_id": watcher_id}
         except Exception as e:
             err_msg = str(e).strip() or f"{type(e).__name__}: {repr(e)}"
             log_event("SHAREPOINT", f"❌ [SYNC ERREUR] Watcher #{watcher_id} ('{site_url}'): {err_msg}", level="ERROR")
@@ -1073,7 +1259,7 @@ class WatcherService:
             if not active_watchers:
                 return 0
 
-            history = self.get_history(limit=500)
+            history = self._load_all_history()
             
             # Indexer les fichiers déjà connus : key -> item d'historique
             known_files = {}
@@ -1367,14 +1553,24 @@ class WatcherService:
                 log_event("WATCHER", f"✅ [TRAITÉ] Document '{filename}' converti et indexé avec succès dans Albert API (Doc #{albert_doc_id} en {elapsed_sec}s)")
 
         except asyncio.CancelledError:
-            log_event("WATCHER", f"🛑 [ANNULÉ] Traitement annulé pour '{filename}' (item {item_id})", level="WARNING")
-            history_item.update({
-                "status": "cancelled",
-                "progress_step": "Annulé",
-                "error_message": None,
-                "completed_at": datetime.datetime.now().isoformat()
-            })
-            self._update_history_item(item_id, history_item)
+            if self._is_shutting_down and item_id not in self._cancelled_task_ids:
+                log_event("WATCHER", f"⏸️ [ARRÊT SERVEUR] Traitement interrompu pour '{filename}' (item {item_id}) — reprise automatique prévue au redémarrage.", level="WARNING")
+                history_item.update({
+                    "status": "processing",
+                    "progress_step": "Interrompu (redémarrage serveur) — reprise prévue...",
+                    "error_message": None,
+                    "completed_at": None,
+                })
+                self._update_history_item(item_id, history_item)
+            else:
+                log_event("WATCHER", f"🛑 [ANNULÉ] Traitement annulé pour '{filename}' (item {item_id})", level="WARNING")
+                history_item.update({
+                    "status": "cancelled",
+                    "progress_step": "Annulé",
+                    "error_message": None,
+                    "completed_at": datetime.datetime.now().isoformat()
+                })
+                self._update_history_item(item_id, history_item)
 
         except Exception as e:
             err_msg = str(e)

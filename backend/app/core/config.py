@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     ALBERT_API_BASE_URL: str = os.getenv("ALBERT_API_BASE_URL", "https://albert.api.etalab.gouv.fr/v1")
     ALBERT_API_KEY: str = os.getenv("ALBERT_API_KEY", "")
     ALBERT_VISION_MODEL: str = os.getenv("ALBERT_VISION_MODEL", "mistral-small-3-2-24b-instruct-2506")
+    ALBERT_VISION_TIMEOUT_SEC: float = float(os.getenv("ALBERT_VISION_TIMEOUT_SEC", "60"))
+    ALBERT_VISION_MAX_CONCURRENCY: int = int(os.getenv("ALBERT_VISION_MAX_CONCURRENCY", "2"))
     ALBERT_CHAT_MODEL: str = os.getenv("ALBERT_CHAT_MODEL", "mistral-small-3-2-24b-instruct-2506")
     ALBERT_EMBEDDING_MODEL: str = os.getenv("ALBERT_EMBEDDING_MODEL", "embeddings-small")
     ALBERT_RERANK_MODEL: str = os.getenv("ALBERT_RERANK_MODEL", "bge-reranker-v2-m3")

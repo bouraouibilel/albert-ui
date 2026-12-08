@@ -1,8 +1,12 @@
+import asyncio
+import base64
+import hashlib
+import io
 import httpx
 import json
 import os
 import time
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from app.core.config import settings
 
 MODELS_CONFIG_FILE = os.path.join(settings.STORAGE_DIR, "models_config.json")
@@ -40,6 +44,48 @@ class AlbertAPIClient:
         self._models_report_cache: Optional[Dict[str, Any]] = None
         self._resolved_models: Dict[str, Optional[str]] = {}
         self._failed_vision_models: set = set()
+        # Cache SHA-256 des analyses d'images (évite de ré-analyser des logos/images identiques)
+        self._vision_result_cache: Dict[str, str] = {}
+        self._vision_semaphore: Optional[asyncio.Semaphore] = None
+
+    def _get_vision_semaphore(self) -> asyncio.Semaphore:
+        if self._vision_semaphore is None:
+            max_conc = max(1, int(getattr(settings, "ALBERT_VISION_MAX_CONCURRENCY", 2) or 2))
+            self._vision_semaphore = asyncio.Semaphore(max_conc)
+        return self._vision_semaphore
+
+    @staticmethod
+    def _prepare_image_for_vision(image_base64: str, mime_type: str, max_side: int = 1024) -> Tuple[str, str]:
+        """
+        Redimensionne (<= 1024px) et compresse légèrement l'image avant envoi au modèle Vision
+        pour réduire fortement la latence et éviter les timeouts sur les modèles 24B/31B.
+        """
+        try:
+            from PIL import Image
+            raw_bytes = base64.b64decode(image_base64)
+            with Image.open(io.BytesIO(raw_bytes)) as img:
+                w, h = img.size
+                needs_resize = max(w, h) > max_side
+                if not needs_resize and len(raw_bytes) <= 180_000:
+                    return image_base64, mime_type
+                if needs_resize:
+                    img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+                if img.mode in ("RGBA", "LA", "P"):
+                    bg = Image.new("RGB", img.size, (255, 255, 255))
+                    if img.mode == "P":
+                        img = img.convert("RGBA")
+                    bg.paste(img, mask=img.split()[-1] if img.mode in ("RGBA", "LA") else None)
+                    img = bg
+                elif img.mode != "RGB":
+                    img = img.convert("RGB")
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=82, optimize=True)
+                opt_bytes = buf.getvalue()
+                if len(opt_bytes) < len(raw_bytes) or needs_resize:
+                    return base64.b64encode(opt_bytes).decode("utf-8"), "image/jpeg"
+        except Exception:
+            pass
+        return image_base64, mime_type
 
     async def list_models(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
         """Récupère la liste des modèles disponibles sur Albert API (/v1/models) avec cache 5 min."""
@@ -414,10 +460,21 @@ class AlbertAPIClient:
         sur le prochain modèle compatible image-text-to-text disponible.
         Détermine si l'image est STRICTEMENT un diagramme UML / d'architecture et nettoie le Mermaid.
         """
+        # 1. Déduplication instantanée par empreinte SHA-256 (évite de ré-analyser des logos/images répétés)
+        img_hash = hashlib.sha256(image_base64.encode("ascii", errors="ignore")).hexdigest()
+        if img_hash in self._vision_result_cache:
+            cached_val = self._vision_result_cache[img_hash]
+            log_event("LLM-VISION", f"⚡ Image identique déjà analysée (cache SHA-256) -> {'Mermaid réutilisé' if cached_val else 'Non-UML ignoré'}.")
+            return cached_val
+
         candidates = await self.get_vision_candidates()
         if not candidates:
             log_event("LLM-VISION", "⚠️ Aucun modèle Vision/Image disponible sur Albert API — transcription Mermaid ignorée.", level="WARNING")
             return ""
+
+        # 2. Redimensionner/compresser l'image (max 1024px) pour accélérer l'inférence Vision
+        opt_b64, opt_mime = self._prepare_image_for_vision(image_base64, mime_type)
+        vision_timeout = max(25.0, float(getattr(settings, "ALBERT_VISION_TIMEOUT_SEC", 60.0) or 60.0))
 
         system_prompt = (
             "Examine très attentivement l'image fournie.\n"
@@ -435,61 +492,80 @@ class AlbertAPIClient:
 
         user_prompt = prompt or system_prompt
 
-        async with httpx.AsyncClient(headers=self.headers, timeout=60.0) as client:
-            for model_name in candidates:
-                log_event("LLM-VISION", f"🚀 Analyse image avec le modèle Vision '{model_name}'...")
-                payload = {
-                    "model": model_name,
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": user_prompt},
-                                {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{image_base64}"}}
-                            ]
-                        }
-                    ],
-                    "max_tokens": 800
-                }
+        def _store_cache(val: str):
+            if len(self._vision_result_cache) >= 1000:
+                # Purge simple de la moitié la plus ancienne
+                for k in list(self._vision_result_cache.keys())[:500]:
+                    self._vision_result_cache.pop(k, None)
+            self._vision_result_cache[img_hash] = val
 
-                t0 = time.time()
-                try:
-                    response = await client.post(f"{self.base_url}/chat/completions", json=payload)
-                    elapsed = round(time.time() - t0, 2)
+        # 3. Limiter la concurrence des appels Vision pour éviter la saturation côté Albert API
+        async with self._get_vision_semaphore():
+            # Re-vérifier le cache au cas où une tâche concurrente vient d'analyser la même image
+            if img_hash in self._vision_result_cache:
+                return self._vision_result_cache[img_hash]
 
-                    if response.status_code == 200:
-                        self._resolved_models["vision"] = model_name
-                        res_json = response.json()
-                        choices = res_json.get("choices", [])
-                        usage = res_json.get("usage", {})
-                        tokens_used = usage.get("completion_tokens", 0)
+            async with httpx.AsyncClient(headers=self.headers, timeout=vision_timeout) as client:
+                for model_name in candidates:
+                    log_event("LLM-VISION", f"🚀 Analyse image avec le modèle Vision '{model_name}' (timeout {int(vision_timeout)}s)...")
+                    payload = {
+                        "model": model_name,
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": [
+                                    {"type": "text", "text": user_prompt},
+                                    {"type": "image_url", "image_url": {"url": f"data:{opt_mime};base64,{opt_b64}"}}
+                                ]
+                            }
+                        ],
+                        "max_tokens": 800
+                    }
 
-                        if choices:
-                            raw_content = choices[0].get("message", {}).get("content", "").strip()
-                            if "NON_UML" in raw_content[:30].upper():
-                                log_event("LLM-VISION", f"ℹ️ Image identifiée comme Capture / Non-UML par {model_name} ({elapsed}s). Mermaid ignoré.")
-                                return ""
+                    t0 = time.time()
+                    try:
+                        response = await client.post(f"{self.base_url}/chat/completions", json=payload)
+                        elapsed = round(time.time() - t0, 2)
 
-                            cleaned_content = self._clean_vision_response(raw_content)
-                            if cleaned_content:
-                                log_event("LLM-VISION", f"✅ Diagramme UML détecté et transcrit en Mermaid.js via {model_name} en {elapsed}s | Tokens: {tokens_used}")
-                            else:
-                                log_event("LLM-VISION", f"ℹ️ Aucun bloc Mermaid valide retourné par {model_name} ({elapsed}s).")
-                            return cleaned_content
+                        if response.status_code == 200:
+                            self._resolved_models["vision"] = model_name
+                            res_json = response.json()
+                            choices = res_json.get("choices", [])
+                            usage = res_json.get("usage", {})
+                            tokens_used = usage.get("completion_tokens", 0)
+
+                            if choices:
+                                raw_content = choices[0].get("message", {}).get("content", "").strip()
+                                if "NON_UML" in raw_content[:30].upper():
+                                    log_event("LLM-VISION", f"ℹ️ Image identifiée comme Capture / Non-UML par {model_name} ({elapsed}s). Mermaid ignoré.")
+                                    _store_cache("")
+                                    return ""
+
+                                cleaned_content = self._clean_vision_response(raw_content)
+                                if cleaned_content:
+                                    log_event("LLM-VISION", f"✅ Diagramme UML détecté et transcrit en Mermaid.js via {model_name} en {elapsed}s | Tokens: {tokens_used}")
+                                else:
+                                    log_event("LLM-VISION", f"ℹ️ Aucun bloc Mermaid valide retourné par {model_name} ({elapsed}s).")
+                                _store_cache(cleaned_content)
+                                return cleaned_content
+                            _store_cache("")
+                            return ""
+                        elif response.status_code in (400, 404, 422):
+                            err_preview = response.text[:200]
+                            log_event("LLM-VISION", f"⚠️ Modèle '{model_name}' incompatible ou introuvable (HTTP {response.status_code}, {elapsed}s) : {err_preview} -> essai modèle suivant...", level="WARNING")
+                            self._failed_vision_models.add(model_name)
+                            self._models_report_cache = None
+                            continue
+                        else:
+                            err_preview = response.text[:200]
+                            log_event("LLM-VISION", f"⚠️ Erreur HTTP {response.status_code} d'Albert API Vision ({model_name}, {elapsed}s) : {err_preview}", level="WARNING")
+                            return ""
+                    except httpx.TimeoutException:
+                        log_event("LLM-VISION", f"⚠️ Timeout HTTP ({int(vision_timeout)}s) sur le modèle Vision '{model_name}'", level="WARNING")
                         return ""
-                    elif response.status_code in (400, 404, 422):
-                        err_preview = response.text[:200]
-                        log_event("LLM-VISION", f"⚠️ Modèle '{model_name}' incompatible ou introuvable (HTTP {response.status_code}, {elapsed}s) : {err_preview} -> essai modèle suivant...", level="WARNING")
-                        self._failed_vision_models.add(model_name)
-                        self._models_report_cache = None
-                        continue
-                    else:
-                        err_preview = response.text[:200]
-                        log_event("LLM-VISION", f"⚠️ Erreur HTTP {response.status_code} d'Albert API Vision ({model_name}, {elapsed}s) : {err_preview}", level="WARNING")
+                    except Exception as e:
+                        log_event("LLM-VISION", f"❌ Erreur lors de l'appel LLM Vision ({model_name}): {e}", level="ERROR")
                         return ""
-                except Exception as e:
-                    log_event("LLM-VISION", f"❌ Erreur lors de l'appel LLM Vision ({model_name}): {e}", level="ERROR")
-                    return ""
 
         log_event("LLM-VISION", "❌ Tous les modèles Vision candidats ont échoué sur cette image.", level="WARNING")
         return ""

@@ -1,7 +1,7 @@
 import json
 import os
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -102,6 +102,8 @@ app.include_router(stats.router, prefix=settings.API_V1_STR)
 
 TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), "templates", "index.html")
 APP_SETTINGS_PATH = os.path.join(settings.STORAGE_DIR, "app_settings.json")
+BRANDING_DIR = os.path.join(settings.IMAGE_STORAGE_DIR, "branding")
+ALLOWED_LOGO_EXTS = (".png", ".svg", ".jpg", ".jpeg", ".webp", ".gif", ".ico")
 
 
 class AppBrandingPayload(BaseModel):
@@ -116,6 +118,23 @@ def _compute_logo_text(app_name: str, logo_text: str) -> str:
         return cleaned[:4].upper()
     name_clean = (app_name or "A").strip()
     return (name_clean[0] if name_clean else "A").upper()
+
+
+def _detect_app_logo_url() -> str:
+    """Détecte un logo personnalisé (uploadé dans storage/images/branding/app_logo.* ou déposé dans style/logo.*)."""
+    if os.path.isdir(BRANDING_DIR):
+        for ext in ALLOWED_LOGO_EXTS:
+            fpath = os.path.join(BRANDING_DIR, f"app_logo{ext}")
+            if os.path.isfile(fpath):
+                mtime = int(os.path.getmtime(fpath))
+                return f"/static/images/branding/app_logo{ext}?v={mtime}"
+    if os.path.isdir(STYLE_DIR):
+        for ext in ALLOWED_LOGO_EXTS:
+            fpath = os.path.join(STYLE_DIR, f"logo{ext}")
+            if os.path.isfile(fpath):
+                mtime = int(os.path.getmtime(fpath))
+                return f"/static/style/logo{ext}?v={mtime}"
+    return ""
 
 
 def get_app_branding() -> dict:
@@ -138,6 +157,7 @@ def get_app_branding() -> dict:
         except Exception:
             pass
     data["effective_logo_text"] = _compute_logo_text(data["app_name"], data["app_logo_text"])
+    data["app_logo_url"] = _detect_app_logo_url()
     return data
 
 
@@ -151,6 +171,7 @@ def save_app_branding(payload: AppBrandingPayload) -> dict:
     with open(APP_SETTINGS_PATH, "w", encoding="utf-8") as f:
         json.dump(record, f, ensure_ascii=False, indent=2)
     record["effective_logo_text"] = _compute_logo_text(record["app_name"], record["app_logo_text"])
+    record["app_logo_url"] = _detect_app_logo_url()
     return record
 
 
@@ -164,6 +185,50 @@ async def read_app_settings():
 async def update_app_settings(payload: AppBrandingPayload):
     """Enregistre les paramètres de personnalisation de l'application."""
     return save_app_branding(payload)
+
+
+@app.post(f"{settings.API_V1_STR}/settings/logo")
+async def upload_app_logo(file: UploadFile = File(...)):
+    """Enregistre une image de logo personnalisée affichée en haut à gauche (et sur la page de connexion)."""
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in ALLOWED_LOGO_EXTS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Format de logo non supporté ({ext}). Formats acceptés : {', '.join(ALLOWED_LOGO_EXTS)}",
+        )
+    content = await file.read()
+    if not content or len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Le fichier logo est vide ou dépasse 5 Mo.")
+
+    os.makedirs(BRANDING_DIR, exist_ok=True)
+    # Supprimer les anciens logos uploadés d'autres extensions
+    for old_ext in ALLOWED_LOGO_EXTS:
+        old_path = os.path.join(BRANDING_DIR, f"app_logo{old_ext}")
+        if os.path.isfile(old_path):
+            try:
+                os.unlink(old_path)
+            except Exception:
+                pass
+
+    target_path = os.path.join(BRANDING_DIR, f"app_logo{ext}")
+    with open(target_path, "wb") as f:
+        f.write(content)
+
+    return get_app_branding()
+
+
+@app.delete(f"{settings.API_V1_STR}/settings/logo")
+async def delete_app_logo():
+    """Supprime le logo personnalisé uploadé pour revenir au monogramme."""
+    if os.path.isdir(BRANDING_DIR):
+        for old_ext in ALLOWED_LOGO_EXTS:
+            old_path = os.path.join(BRANDING_DIR, f"app_logo{old_ext}")
+            if os.path.isfile(old_path):
+                try:
+                    os.unlink(old_path)
+                except Exception:
+                    pass
+    return get_app_branding()
 
 
 @app.get("/", response_class=HTMLResponse)

@@ -490,13 +490,13 @@ class DocumentConverter:
                                     try:
                                         vision_analysis = await asyncio.wait_for(
                                             albert_client.describe_image(img_b64, mime_type=img_mime),
-                                            timeout=20.0
+                                            timeout=max(90.0, settings.ALBERT_VISION_TIMEOUT_SEC + 30.0)
                                         )
                                         if vision_analysis:
                                             log_event("CONVERTER-WORD", f"✅ Diagramme UML Word transcrit en Mermaid.js")
                                             md_content.append(f"\n\n{vision_analysis}\n\n")
                                     except asyncio.TimeoutError:
-                                        log_event("CONVERTER-WORD", f"⚠️ Timeout vision (20s) sur image Word {img_filename}", level="WARNING")
+                                        log_event("CONVERTER-WORD", f"⚠️ Timeout vision ({int(settings.ALBERT_VISION_TIMEOUT_SEC)}s) sur image Word {img_filename}", level="WARNING")
                                 else:
                                     log_event("CONVERTER-WORD", f"🖼️ Image vectorielle ({raw_ext.upper()}) enregistrée : {img_filename}")
                             except Exception as e:
@@ -614,13 +614,13 @@ class DocumentConverter:
                     try:
                         vision_analysis = await asyncio.wait_for(
                             albert_client.describe_image(img_b64, mime_type=img_mime),
-                            timeout=20.0
+                            timeout=max(90.0, settings.ALBERT_VISION_TIMEOUT_SEC + 30.0)
                         )
                         if vision_analysis:
                             log_event("CONVERTER-PDF", f"✅ Diagramme UML transcrit en Mermaid.js")
                             md_content.append(f"\n\n{vision_analysis}\n\n")
                     except asyncio.TimeoutError:
-                        log_event("CONVERTER-PDF", f"⚠️ Timeout vision (20s) sur image {img_filename}", level="WARNING")
+                        log_event("CONVERTER-PDF", f"⚠️ Timeout vision ({int(settings.ALBERT_VISION_TIMEOUT_SEC)}s) sur image {img_filename}", level="WARNING")
 
                     diagram_count += 1
                 except Exception as e:
@@ -757,13 +757,13 @@ class DocumentConverter:
                                 try:
                                     vision_analysis = await asyncio.wait_for(
                                         albert_client.describe_image(img_b64, mime_type=img_mime),
-                                        timeout=20.0
+                                        timeout=max(90.0, settings.ALBERT_VISION_TIMEOUT_SEC + 30.0)
                                     )
                                     if vision_analysis:
                                         log_event("CONVERTER-PPTX", f"✅ Diagramme diapositive {slide_idx} transcrit")
                                         slide_md.append(f"\n\n{vision_analysis}\n\n")
                                 except asyncio.TimeoutError:
-                                    log_event("CONVERTER-PPTX", f"⚠️ Timeout vision (20s) sur image {img_filename}", level="WARNING")
+                                    log_event("CONVERTER-PPTX", f"⚠️ Timeout vision ({int(settings.ALBERT_VISION_TIMEOUT_SEC)}s) sur image {img_filename}", level="WARNING")
                                 except Exception as err:
                                     log_event("CONVERTER-PPTX", f"⚠️ Vision non disponible sur image {img_filename} : {err}", level="WARNING")
                         except Exception as e:

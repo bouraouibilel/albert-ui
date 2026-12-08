@@ -2178,7 +2178,21 @@
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">Monogramme du logo (1 à 4 caractères, optionnel)</label>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Image du logo (en haut à gauche — remplace le monogramme si présente)</label>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <label class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 transition">
+                            <i data-lucide="image-plus" class="w-3.5 h-3.5 text-blue-400"></i> Importer un logo
+                            <input type="file" id="app-cfg-logo-file" onchange="uploadAppLogo(event)" class="hidden" accept=".png,.svg,.jpg,.jpeg,.webp,.gif,.ico">
+                        </label>
+                        <button type="button" id="btn-app-cfg-delete-logo" onclick="deleteAppLogo()" class="hidden px-3 py-2 bg-rose-950/40 hover:bg-rose-900/60 text-rose-400 border border-rose-800/60 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Supprimer le logo
+                        </button>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-1">Formats : PNG, SVG, JPG, WEBP (max 5 Mo). Vous pouvez aussi déposer un fichier <code class="font-mono">style/logo.png</code> (ou <code class="font-mono">.svg</code>).</p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Monogramme de secours (si aucun logo, 1 à 4 caractères)</label>
                     <input type="text" id="app-cfg-logo" maxlength="4" oninput="updateAppSettingsPreview()" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-4 py-2.5 text-sm font-mono uppercase focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Laisser vide pour utiliser l'initiale du nom">
                     <p class="text-[11px] text-slate-500 mt-1">Valeur persistée dans <code class="font-mono">backend/storage/app_settings.json</code> (surcharge <code class="font-mono">APP_NAME</code> dans <code class="font-mono">backend/.env</code>).</p>
                 </div>
@@ -2253,8 +2267,31 @@
             app_name: "Administration Albert RAG",
             app_subtitle: "Conversion .md & Gestion des Collections",
             app_logo_text: "",
-            effective_logo_text: "A"
+            effective_logo_text: "A",
+            app_logo_url: ""
         };
+
+        function _renderBrandLogoElement(el, logoUrl, monogramText, isLarge = false) {
+            if (!el) return;
+            const gradientClasses = ['bg-gradient-to-tr', 'from-blue-600', 'to-indigo-500', 'shadow-lg', 'shadow-blue-500/20', 'shadow-blue-500/25'];
+            if (logoUrl) {
+                gradientClasses.forEach(c => el.classList.remove(c));
+                el.classList.add('overflow-hidden');
+                el.innerHTML = '';
+                const img = document.createElement('img');
+                img.src = logoUrl;
+                img.alt = 'Logo';
+                img.className = isLarge ? 'w-full h-full object-contain' : 'w-full h-full object-contain';
+                img.onerror = () => {
+                    _renderBrandLogoElement(el, '', monogramText, isLarge);
+                };
+                el.appendChild(img);
+            } else {
+                gradientClasses.forEach(c => el.classList.add(c));
+                el.innerHTML = '';
+                el.textContent = monogramText || 'A';
+            }
+        }
 
         function applyAppBranding(branding) {
             if (!branding || typeof branding !== 'object') return;
@@ -2264,12 +2301,14 @@
                 : "";
             const rawLogo = (branding.app_logo_text || "").trim();
             const logo = (branding.effective_logo_text || rawLogo || (name[0] || "A")).slice(0, 4).toUpperCase();
+            const logoUrl = (branding.app_logo_url || "").trim();
 
             currentAppBranding = {
                 app_name: name,
                 app_subtitle: subtitle,
                 app_logo_text: rawLogo,
-                effective_logo_text: logo
+                effective_logo_text: logo,
+                app_logo_url: logoUrl
             };
 
             document.title = subtitle ? `${name} - ${subtitle}` : name;
@@ -2285,9 +2324,9 @@
                 hSub.textContent = subtitle;
                 hSub.classList.toggle('hidden', !subtitle);
             }
-            if (hLogo) hLogo.textContent = logo;
+            _renderBrandLogoElement(hLogo, logoUrl, logo, false);
             if (lTitle) lTitle.textContent = name;
-            if (lLogo) lLogo.textContent = logo;
+            _renderBrandLogoElement(lLogo, logoUrl, logo, true);
         }
 
         async function loadAppBranding() {
@@ -2319,12 +2358,68 @@
             const subtitle = (document.getElementById('app-cfg-subtitle').value || "").trim();
             const rawLogo = (document.getElementById('app-cfg-logo').value || "").trim();
             const logo = (rawLogo || name[0] || "A").slice(0, 4).toUpperCase();
+            const logoUrl = currentAppBranding.app_logo_url || "";
 
             document.getElementById('app-cfg-preview-name').textContent = name;
             const subEl = document.getElementById('app-cfg-preview-subtitle');
             subEl.textContent = subtitle;
             subEl.classList.toggle('hidden', !subtitle);
-            document.getElementById('app-cfg-preview-logo').textContent = logo;
+            _renderBrandLogoElement(document.getElementById('app-cfg-preview-logo'), logoUrl, logo, false);
+            const delBtn = document.getElementById('btn-app-cfg-delete-logo');
+            if (delBtn) delBtn.classList.toggle('hidden', !logoUrl);
+        }
+
+        async function uploadAppLogo(event) {
+            const file = event && event.target && event.target.files ? event.target.files[0] : null;
+            if (!file) return;
+            const statusBox = document.getElementById('app-cfg-status');
+            const formData = new FormData();
+            formData.append('file', file);
+            try {
+                const res = await fetch(`${API_BASE}/settings/logo`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                applyAppBranding(data);
+                updateAppSettingsPreview();
+                if (statusBox) {
+                    statusBox.className = 'rounded-xl p-3 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
+                    statusBox.textContent = "✅ Logo importé et appliqué.";
+                    statusBox.classList.remove('hidden');
+                }
+            } catch (err) {
+                if (statusBox) {
+                    statusBox.className = 'rounded-xl p-3 text-xs border bg-rose-950/40 border-rose-700/50 text-rose-300';
+                    statusBox.textContent = `❌ Erreur upload logo : ${err.message}`;
+                    statusBox.classList.remove('hidden');
+                }
+            } finally {
+                if (event && event.target) event.target.value = '';
+            }
+        }
+
+        async function deleteAppLogo() {
+            const statusBox = document.getElementById('app-cfg-status');
+            try {
+                const res = await fetch(`${API_BASE}/settings/logo`, { method: 'DELETE' });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                applyAppBranding(data);
+                updateAppSettingsPreview();
+                if (statusBox) {
+                    statusBox.className = 'rounded-xl p-3 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
+                    statusBox.textContent = "✅ Logo supprimé — affichage du monogramme rétabli.";
+                    statusBox.classList.remove('hidden');
+                }
+            } catch (err) {
+                if (statusBox) {
+                    statusBox.className = 'rounded-xl p-3 text-xs border bg-rose-950/40 border-rose-700/50 text-rose-300';
+                    statusBox.textContent = `❌ Erreur : ${err.message}`;
+                    statusBox.classList.remove('hidden');
+                }
+            }
         }
 
         async function saveAppSettings() {
