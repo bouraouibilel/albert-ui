@@ -468,22 +468,48 @@ async def compare_documents(payload: CompareDocumentsRequest):
                 break
 
     added_sections = [
-        {"title": s["title"], "number": s["number"], "has_table": s["has_table"], "preview": s["content"][:500]}
+        {
+            "title": s["title"],
+            "number": s["number"],
+            "has_table": s["has_table"],
+            "preview": s["content"][:500],
+            "content": s["content"],
+        }
         for k, s in map_b.items() if k not in matched_b_keys
     ]
     removed_sections = [
-        {"title": s["title"], "number": s["number"], "has_table": s["has_table"], "preview": s["content"][:500]}
+        {
+            "title": s["title"],
+            "number": s["number"],
+            "has_table": s["has_table"],
+            "preview": s["content"][:500],
+            "content": s["content"],
+        }
         for k, s in map_a.items() if k not in matched_a_keys
     ]
 
     modified_sections = []
+    unchanged_sections = []
     unchanged_count = 0
+    pair_by_b_key = {}
 
     for sec_a, sec_b in pairs:
         norm_a = re.sub(r'\s+', ' ', sec_a["content"]).strip()
         norm_b = re.sub(r'\s+', ' ', sec_b["content"]).strip()
         if norm_a == norm_b and sec_a["title"].strip() == sec_b["title"].strip():
             unchanged_count += 1
+            unch_entry = {
+                "status": "unchanged",
+                "title": sec_b["title"],
+                "title_a": sec_a["title"],
+                "title_b": sec_b["title"],
+                "number": sec_b["number"] or sec_a["number"],
+                "has_table": sec_a["has_table"] or sec_b["has_table"],
+                "similarity_pct": 100.0,
+                "content": sec_b["content"],
+            }
+            unchanged_sections.append(unch_entry)
+            pair_by_b_key[sec_b["_key"]] = unch_entry
         else:
             lines_a = [ln for ln in sec_a["content"].splitlines() if ln.strip()]
             lines_b = [ln for ln in sec_b["content"].splitlines() if ln.strip()]
@@ -492,22 +518,86 @@ async def compare_documents(payload: CompareDocumentsRequest):
                 fromfile=f"Version A ({name_a})",
                 tofile=f"Version B ({name_b})",
                 lineterm="",
-                n=1
+                n=3
             ))
-            # Garder les lignes significatives du diff (+ / -)
-            diff_Changes = [ln for ln in diff_gen[2:] if ln.startswith("+") or ln.startswith("-") or ln.startswith("@@")][:40]
+            # Garder les lignes de contexte + ajouts + suppressions pour une lecture complète de la section
+            diff_changes = [
+                ln for ln in diff_gen[2:]
+                if ln.startswith("+") or ln.startswith("-") or ln.startswith(" ") or ln.startswith("@@")
+            ][:150]
             similarity = round(difflib.SequenceMatcher(None, norm_a, norm_b).ratio() * 100, 1)
 
-            modified_sections.append({
+            mod_entry = {
+                "status": "modified",
+                "title": sec_b["title"],
                 "title_a": sec_a["title"],
                 "title_b": sec_b["title"],
                 "number": sec_b["number"] or sec_a["number"],
                 "has_table": sec_a["has_table"] or sec_b["has_table"],
                 "similarity_pct": similarity,
-                "diff_lines": diff_Changes,
+                "diff_lines": diff_changes,
                 "excerpt_a": sec_a["content"][:600],
-                "excerpt_b": sec_b["content"][:600]
+                "excerpt_b": sec_b["content"][:600],
+                "content_a": sec_a["content"],
+                "content_b": sec_b["content"],
+            }
+            modified_sections.append(mod_entry)
+            pair_by_b_key[sec_b["_key"]] = mod_entry
+
+    # Construire la chronologie complète du document (toutes les sections dans l'ordre : identiques, modifiées, ajoutées, supprimées)
+    full_timeline = []
+    removed_by_a_key = {k: s for k, s in map_a.items() if k not in matched_a_keys}
+    emitted_removed = set()
+
+    # Insérer les sections supprimées à proximité de leur position d'origine dans A
+    a_keys_order = [s["_key"] for s in sections_a]
+    b_to_a_key = {sec_b["_key"]: sec_a["_key"] for sec_a, sec_b in pairs}
+    a_pos = {k: i for i, k in enumerate(a_keys_order)}
+    last_a_idx = -1
+
+    for sec_b in sections_b:
+        k_b = sec_b["_key"]
+        if k_b in b_to_a_key:
+            cur_a_idx = a_pos.get(b_to_a_key[k_b], -1)
+            if cur_a_idx > last_a_idx:
+                for idx_a in range(last_a_idx + 1, cur_a_idx):
+                    rk = a_keys_order[idx_a]
+                    if rk in removed_by_a_key and rk not in emitted_removed:
+                        rs = removed_by_a_key[rk]
+                        full_timeline.append({
+                            "status": "removed",
+                            "title": rs["title"],
+                            "number": rs["number"],
+                            "has_table": rs["has_table"],
+                            "content": rs["content"],
+                            "preview": rs["content"][:500],
+                        })
+                        emitted_removed.add(rk)
+                last_a_idx = cur_a_idx
+            full_timeline.append(pair_by_b_key[k_b])
+        else:
+            full_timeline.append({
+                "status": "added",
+                "title": sec_b["title"],
+                "number": sec_b["number"],
+                "has_table": sec_b["has_table"],
+                "content": sec_b["content"],
+                "preview": sec_b["content"][:500],
             })
+
+    # Ajouter les éventuelles sections supprimées en fin de document A
+    for rk in a_keys_order:
+        if rk in removed_by_a_key and rk not in emitted_removed:
+            rs = removed_by_a_key[rk]
+            full_timeline.append({
+                "status": "removed",
+                "title": rs["title"],
+                "number": rs["number"],
+                "has_table": rs["has_table"],
+                "content": rs["content"],
+                "preview": rs["content"][:500],
+            })
+            emitted_removed.add(rk)
 
     # Synthèse IA optionnelle via Albert API
     llm_summary = None
@@ -563,6 +653,8 @@ async def compare_documents(payload: CompareDocumentsRequest):
         "added_sections": added_sections,
         "removed_sections": removed_sections,
         "modified_sections": modified_sections,
+        "unchanged_sections": unchanged_sections,
+        "full_timeline": full_timeline,
         "summary": llm_summary
     }
 

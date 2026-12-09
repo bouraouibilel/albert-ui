@@ -1188,15 +1188,29 @@
                             </select>
                         </div>
 
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-300 mb-1.5">2. Document Version A (Ancienne / Référence)</label>
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <label class="block text-xs font-semibold text-slate-300">2. Document Version A (Ancienne / Référence)</label>
+                                <span id="compare-doc-a-count" class="text-[10px] font-mono text-slate-500"></span>
+                            </div>
+                            <div class="relative">
+                                <i data-lucide="search" class="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                                <input type="text" id="compare-doc-a-search" oninput="filterCompareDocSelect('a')" placeholder="Rechercher un document A (nom, version, ID)..." class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl pl-8 pr-3 py-2 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                            </div>
                             <select id="compare-doc-a-select" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2.5 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none">
                                 <option value="">-- Choisir la version A --</option>
                             </select>
                         </div>
 
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-300 mb-1.5">3. Document Version B (Nouvelle / Cible)</label>
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <label class="block text-xs font-semibold text-slate-300">3. Document Version B (Nouvelle / Cible)</label>
+                                <span id="compare-doc-b-count" class="text-[10px] font-mono text-slate-500"></span>
+                            </div>
+                            <div class="relative">
+                                <i data-lucide="search" class="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                                <input type="text" id="compare-doc-b-search" oninput="filterCompareDocSelect('b')" placeholder="Rechercher un document B (nom, version, ID)..." class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl pl-8 pr-3 py-2 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                            </div>
                             <select id="compare-doc-b-select" class="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3.5 py-2.5 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none">
                                 <option value="">-- Choisir la version B --</option>
                             </select>
@@ -5885,30 +5899,77 @@
             }
         }
 
+        let compareCollectionDocsCache = [];
+        let lastCompareData = null;
+        let currentCompareViewMode = 'diffs'; // 'diffs' (écarts uniquement par défaut) | 'full' (document complet)
+
+        function _renderCompareDocOptions(which, autoSelectIndex = null) {
+            const sel = document.getElementById(which === 'a' ? 'compare-doc-a-select' : 'compare-doc-b-select');
+            const searchEl = document.getElementById(which === 'a' ? 'compare-doc-a-search' : 'compare-doc-b-search');
+            const countEl = document.getElementById(which === 'a' ? 'compare-doc-a-count' : 'compare-doc-b-count');
+            if (!sel) return;
+
+            const prevValue = sel.value;
+            const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
+            const total = compareCollectionDocsCache.length;
+            const filtered = q
+                ? compareCollectionDocsCache.filter(d => {
+                    const hay = `${d.name || ''} ${d.filename || ''} ${d.doc_version || ''} ${d.app_version || ''} ${d.id || ''}`.toLowerCase();
+                    return hay.includes(q);
+                })
+                : compareCollectionDocsCache;
+
+            if (countEl) {
+                countEl.textContent = total > 0 ? (q ? `${filtered.length} / ${total}` : `${total} doc(s)`) : '';
+            }
+
+            const placeholder = which === 'a'
+                ? '-- Choisir la version A (Ancienne) --'
+                : '-- Choisir la version B (Nouvelle) --';
+
+            const opts = filtered.map(d => {
+                const label = d.name || d.filename || d.id;
+                const ver = d.doc_version && d.doc_version !== 'N/A' ? ` [V: ${d.doc_version}]` : '';
+                const safeLabel = String(label).replace(/"/g, '&quot;');
+                return `<option value="${d.id}" data-name="${safeLabel}">${label}${ver} (ID: ${d.id})</option>`;
+            }).join('');
+
+            sel.innerHTML = `<option value="">${filtered.length === 0 && q ? '-- Aucun document correspondant --' : placeholder}</option>` + opts;
+
+            if (autoSelectIndex !== null && filtered.length >= autoSelectIndex) {
+                sel.selectedIndex = autoSelectIndex;
+            } else if (prevValue && filtered.some(d => String(d.id) === String(prevValue))) {
+                sel.value = prevValue;
+            } else if (q && filtered.length === 1) {
+                sel.selectedIndex = 1;
+            }
+        }
+
+        function filterCompareDocSelect(which) {
+            _renderCompareDocOptions(which, null);
+        }
+
         async function loadCompareCollectionDocs() {
             const colId = document.getElementById('compare-collection-select').value;
             const selA = document.getElementById('compare-doc-a-select');
             const selB = document.getElementById('compare-doc-b-select');
+            const searchA = document.getElementById('compare-doc-a-search');
+            const searchB = document.getElementById('compare-doc-b-search');
             if (!selA || !selB) return;
+            if (searchA) searchA.value = '';
+            if (searchB) searchB.value = '';
             if (!colId) {
-                selA.innerHTML = '<option value="">-- Choisir la version A --</option>';
-                selB.innerHTML = '<option value="">-- Choisir la version B --</option>';
+                compareCollectionDocsCache = [];
+                _renderCompareDocOptions('a', null);
+                _renderCompareDocOptions('b', null);
                 return;
             }
             try {
                 const res = await fetch(`${API_BASE}/documents/?collection_id=${encodeURIComponent(colId)}`);
                 const docs = await res.json();
-                const opts = (docs || []).map(d => {
-                    const label = d.name || d.filename || d.id;
-                    const ver = d.doc_version && d.doc_version !== 'N/A' ? ` [V: ${d.doc_version}]` : '';
-                    return `<option value="${d.id}" data-name="${label.replace(/"/g, '&quot;')}">${label}${ver} (ID: ${d.id})</option>`;
-                }).join('');
-                selA.innerHTML = '<option value="">-- Choisir la version A (Ancienne) --</option>' + opts;
-                selB.innerHTML = '<option value="">-- Choisir la version B (Nouvelle) --</option>' + opts;
-                if (docs && docs.length >= 2) {
-                    selA.selectedIndex = 1;
-                    selB.selectedIndex = 2;
-                }
+                compareCollectionDocsCache = Array.isArray(docs) ? docs : [];
+                _renderCompareDocOptions('a', compareCollectionDocsCache.length >= 2 ? 1 : null);
+                _renderCompareDocOptions('b', compareCollectionDocsCache.length >= 2 ? 2 : null);
             } catch (e) {
                 console.error(e);
             }
@@ -6052,52 +6113,130 @@
                     throw new Error(errData.detail || `HTTP ${res.status}`);
                 }
                 const data = await res.json();
+                lastCompareData = data;
+                currentCompareViewMode = 'diffs';
+                renderCompareResults();
+            } catch (err) {
+                console.error(err);
+                container.innerHTML = `<div class="p-6 bg-rose-950/40 border border-rose-800/60 rounded-xl text-rose-300 text-xs text-center">Erreur lors de la comparaison : ${err.message}</div>`;
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i data-lucide="git-compare" class="w-4 h-4"></i> Comparer les 2 Versions';
+                lucide.createIcons();
+            }
+        }
 
-                const stats = data.stats || {};
-                const modSections = data.modified_sections || [];
-                const addSections = data.added_sections || [];
-                const remSections = data.removed_sections || [];
+        function setCompareViewMode(mode) {
+            currentCompareViewMode = mode === 'diffs' ? 'diffs' : 'full';
+            renderCompareResults();
+        }
 
-                const escapeHtml = (str) => (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        function renderCompareResults() {
+            const container = document.getElementById('compare-results-container');
+            const data = lastCompareData;
+            if (!container || !data) return;
 
-                container.innerHTML = `
-                    <!-- En-tête de comparaison & KPI -->
-                    <div class="border-b border-slate-800 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div>
-                            <h3 class="text-base font-bold text-white flex items-center gap-2">
-                                <i data-lucide="git-compare" class="w-5 h-5 text-blue-400"></i>
-                                Rapport d'Écarts : <span class="text-slate-300 font-mono text-xs">${escapeHtml(data.doc_a?.name)}</span> ➔ <span class="text-blue-400 font-mono text-xs">${escapeHtml(data.doc_b?.name)}</span>
-                            </h3>
-                        </div>
-                    </div>
+            const stats = data.stats || {};
+            const modSections = data.modified_sections || [];
+            const addSections = data.added_sections || [];
+            const remSections = data.removed_sections || [];
+            const fullTimeline = data.full_timeline || [];
 
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div class="bg-amber-950/40 border border-amber-800/50 p-3.5 rounded-xl text-center">
-                            <span class="text-[11px] font-semibold block">Sections Modifiées</span>
-                            <span class="text-xl font-bold">${stats.modified_count || 0}</span>
-                        </div>
-                        <div class="bg-emerald-950/50 border border-emerald-800/50 p-3.5 rounded-xl text-center">
-                            <span class="text-[11px] font-semibold block">Sections Ajoutées</span>
-                            <span class="text-xl font-bold text-emerald-400">+${stats.added_count || 0}</span>
-                        </div>
-                        <div class="bg-rose-950/40 border border-rose-800/50 p-3.5 rounded-xl text-center">
-                            <span class="text-[11px] font-semibold block">Sections Supprimées</span>
-                            <span class="text-xl font-bold text-rose-400">-${stats.removed_count || 0}</span>
-                        </div>
-                        <div class="bg-slate-950 border border-slate-800 p-3.5 rounded-xl text-center">
-                            <span class="text-[11px] text-slate-400 font-semibold block">Sections Identiques</span>
-                            <span class="text-xl font-bold text-slate-300">${stats.unchanged_count || 0}</span>
-                        </div>
-                    </div>
+            const escapeHtml = (str) => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-                    <!-- Synthèse IA -->
-                    <div class="bg-slate-950 border border-slate-800 p-5 rounded-xl space-y-2">
+            const renderDiffLinesHtml = (lines, onlyChanges = false) => {
+                const list = onlyChanges
+                    ? (lines || []).filter(ln => ln.startsWith('+') || ln.startsWith('-'))
+                    : (lines || []);
+                return list.map(ln => {
+                    if (ln.startsWith('+')) {
+                        return `<div class="bg-emerald-950/50 text-emerald-300 px-2 py-0.5 rounded">${escapeHtml(ln)}</div>`;
+                    } else if (ln.startsWith('-')) {
+                        return `<div class="bg-rose-950/40 text-rose-300 px-2 py-0.5 rounded">${escapeHtml(ln)}</div>`;
+                    } else if (ln.startsWith('@@')) {
+                        return `<div class="text-indigo-400/80 px-2 py-0.5 text-[10px] select-none">${escapeHtml(ln)}</div>`;
+                    }
+                    return `<div class="text-slate-300/90 px-2 py-0.5">${escapeHtml(ln)}</div>`;
+                }).join('');
+            };
+
+            const isFull = currentCompareViewMode === 'full';
+            let bodyHtml = '';
+
+            if (isFull && fullTimeline.length > 0) {
+                bodyHtml = `
+                    <div class="space-y-3">
                         <h4 class="text-xs font-bold uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
-                            <i data-lucide="sparkles" class="w-4 h-4"></i> Synthèse des Impacts & Évolutions
+                            <i data-lucide="file-text" class="w-4 h-4"></i> Vue Document Complet — Toutes les Sections (${fullTimeline.length})
                         </h4>
-                        <div class="prose prose-invert max-w-none text-xs leading-relaxed">${marked.parse(data.summary || '')}</div>
+                        <div class="space-y-2.5">
+                            ${fullTimeline.map(sec => {
+                                const st = sec.status || 'unchanged';
+                                if (st === 'unchanged') {
+                                    return `
+                                        <details open class="bg-slate-950/80 border border-slate-800 rounded-xl overflow-hidden">
+                                            <summary class="cursor-pointer px-4 py-3 flex flex-wrap items-center justify-between gap-2 hover:bg-slate-900/60 transition select-none">
+                                                <span class="font-semibold text-xs text-slate-200">📄 ${escapeHtml(sec.title)}</span>
+                                                <div class="flex items-center gap-1.5">
+                                                    ${sec.has_table ? '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300">📊 Tableau</span>' : ''}
+                                                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 border border-slate-700 text-slate-300">Identique</span>
+                                                </div>
+                                            </summary>
+                                            <div class="px-4 pb-3 pt-1 border-t border-slate-800/70">
+                                                <pre class="text-[11px] text-slate-300 whitespace-pre-wrap font-sans bg-slate-900/70 p-3 rounded-lg border border-slate-800/70 max-h-80 overflow-y-auto custom-scrollbar">${escapeHtml(sec.content || '')}</pre>
+                                            </div>
+                                        </details>
+                                    `;
+                                }
+                                if (st === 'added') {
+                                    return `
+                                        <div class="bg-emerald-950/20 border border-emerald-800/60 p-4 rounded-xl space-y-2">
+                                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                                <span class="font-bold text-xs text-emerald-400">+ ${escapeHtml(sec.title)}</span>
+                                                <div class="flex items-center gap-1.5">
+                                                    ${sec.has_table ? '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-600/20 text-emerald-300">📊 Tableau</span>' : ''}
+                                                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-900/50 border border-emerald-700/60 text-emerald-300">Section ajoutée (Version B)</span>
+                                                </div>
+                                            </div>
+                                            <pre class="text-[11px] text-emerald-200 whitespace-pre-wrap font-sans bg-slate-900/80 p-3 rounded-lg border border-emerald-900/60 max-h-80 overflow-y-auto custom-scrollbar">${escapeHtml(sec.content || sec.preview || '')}</pre>
+                                        </div>
+                                    `;
+                                }
+                                if (st === 'removed') {
+                                    return `
+                                        <div class="bg-rose-950/20 border border-rose-800/60 p-4 rounded-xl space-y-2">
+                                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                                <span class="font-bold text-xs text-rose-400">- ${escapeHtml(sec.title)}</span>
+                                                <div class="flex items-center gap-1.5">
+                                                    ${sec.has_table ? '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/10 text-rose-300">📊 Tableau</span>' : ''}
+                                                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-900/50 border border-rose-700/60 text-rose-300">Section supprimée (Version A)</span>
+                                                </div>
+                                            </div>
+                                            <pre class="text-[11px] text-rose-200/90 whitespace-pre-wrap font-sans bg-slate-900/80 p-3 rounded-lg border border-rose-900/60 max-h-80 overflow-y-auto custom-scrollbar">${escapeHtml(sec.content || sec.preview || '')}</pre>
+                                        </div>
+                                    `;
+                                }
+                                // modified
+                                return `
+                                    <div class="bg-amber-950/15 border border-amber-700/50 p-4 rounded-xl space-y-2.5">
+                                        <div class="flex flex-wrap items-center justify-between gap-2">
+                                            <span class="font-bold text-xs text-white">📑 ${escapeHtml(sec.title_b || sec.title)}</span>
+                                            <div class="flex items-center gap-1.5">
+                                                ${sec.has_table ? '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-600/20 text-indigo-300 border border-indigo-500/30">📊 Tableau / Liste</span>' : ''}
+                                                <span class="px-2 py-0.5 rounded font-mono text-[10px] bg-amber-950/70 border border-amber-700/60 text-amber-300">Modifié · Similarité ${sec.similarity_pct}%</span>
+                                            </div>
+                                        </div>
+                                        <div class="bg-slate-900 border border-slate-800 rounded-lg p-3 font-mono text-[11px] space-y-0.5 max-h-80 overflow-y-auto custom-scrollbar">
+                                            ${renderDiffLinesHtml(sec.diff_lines)}
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
                     </div>
-
+                `;
+            } else {
+                bodyHtml = `
                     <!-- Sections Ajoutées -->
                     ${addSections.length > 0 ? `
                         <div class="space-y-2">
@@ -6111,7 +6250,7 @@
                                             <span class="font-bold text-xs text-emerald-400">+ ${escapeHtml(s.title)}</span>
                                             ${s.has_table ? '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-600/20 text-emerald-300">📊 Contient un tableau</span>' : ''}
                                         </div>
-                                        <pre class="text-[11px] text-slate-300 whitespace-pre-wrap font-sans bg-slate-900 p-2.5 rounded-lg border border-slate-800 max-h-40 overflow-y-auto">${escapeHtml(s.preview)}</pre>
+                                        <pre class="text-[11px] text-slate-300 whitespace-pre-wrap font-sans bg-slate-900 p-2.5 rounded-lg border border-slate-800 max-h-60 overflow-y-auto">${escapeHtml(s.content || s.preview)}</pre>
                                     </div>
                                 `).join('')}
                             </div>
@@ -6131,14 +6270,14 @@
                                             <span class="font-bold text-xs text-rose-400">- ${escapeHtml(s.title)}</span>
                                             ${s.has_table ? '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/10 text-rose-400">📊 Contenait un tableau</span>' : ''}
                                         </div>
-                                        <pre class="text-[11px] text-slate-400 whitespace-pre-wrap font-sans bg-slate-900 p-2.5 rounded-lg border border-slate-800 max-h-32 overflow-y-auto">${escapeHtml(s.preview)}</pre>
+                                        <pre class="text-[11px] text-slate-400 whitespace-pre-wrap font-sans bg-slate-900 p-2.5 rounded-lg border border-slate-800 max-h-60 overflow-y-auto">${escapeHtml(s.content || s.preview)}</pre>
                                     </div>
                                 `).join('')}
                             </div>
                         </div>
                     ` : ''}
 
-                    <!-- Sections Modifiées (Diff ligne à ligne) -->
+                    <!-- Sections Modifiées (Diff ligne à ligne avec contexte) -->
                     ${modSections.length > 0 ? `
                         <div class="space-y-2.5">
                             <h4 class="text-xs font-bold uppercase tracking-wider text-indigo-400 flex items-center gap-1.5">
@@ -6154,15 +6293,8 @@
                                                 <span class="px-2 py-0.5 rounded font-mono text-[10px] bg-slate-900 border border-slate-700 text-slate-300">Similarité: ${m.similarity_pct}%</span>
                                             </div>
                                         </div>
-                                        <div class="bg-slate-900 border border-slate-800 rounded-lg p-3 font-mono text-[11px] space-y-0.5 max-h-60 overflow-y-auto custom-scrollbar">
-                                            ${(m.diff_lines || []).map(ln => {
-                                                if (ln.startsWith('+')) {
-                                                    return `<div class="bg-emerald-950/50 text-emerald-300 px-2 py-0.5 rounded">${escapeHtml(ln)}</div>`;
-                                                } else if (ln.startsWith('-')) {
-                                                    return `<div class="bg-rose-950/40 text-rose-300 px-2 py-0.5 rounded">${escapeHtml(ln)}</div>`;
-                                                }
-                                                return `<div class="text-slate-400 px-2 py-0.5">${escapeHtml(ln)}</div>`;
-                                            }).join('')}
+                                        <div class="bg-slate-900 border border-slate-800 rounded-lg p-3 font-mono text-[11px] space-y-0.5 max-h-72 overflow-y-auto custom-scrollbar">
+                                            ${renderDiffLinesHtml(m.diff_lines, true)}
                                         </div>
                                     </div>
                                 `).join('')}
@@ -6170,15 +6302,60 @@
                         </div>
                     ` : ''}
                 `;
-                lucide.createIcons();
-            } catch (err) {
-                console.error(err);
-                container.innerHTML = `<div class="p-6 bg-rose-950/40 border border-rose-800/60 rounded-xl text-rose-300 text-xs text-center">Erreur lors de la comparaison : ${err.message}</div>`;
-            } finally {
-                btn.disabled = false;
-                btn.innerHTML = '<i data-lucide="git-compare" class="w-4 h-4"></i> Comparer les 2 Versions';
-                lucide.createIcons();
             }
+
+            container.innerHTML = `
+                <!-- En-tête de comparaison & sélecteur de vue -->
+                <div class="border-b border-slate-800 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-base font-bold text-white flex items-center gap-2 flex-wrap">
+                            <i data-lucide="git-compare" class="w-5 h-5 text-blue-400 shrink-0"></i>
+                            <span>Rapport d'Écarts :</span>
+                            <span class="text-slate-300 font-mono text-xs">${escapeHtml(data.doc_a?.name)}</span>
+                            <span>➔</span>
+                            <span class="text-blue-400 font-mono text-xs">${escapeHtml(data.doc_b?.name)}</span>
+                        </h3>
+                    </div>
+                    <div class="inline-flex items-center bg-slate-950 border border-slate-800 rounded-xl p-1 gap-1 shrink-0">
+                        <button type="button" onclick="setCompareViewMode('diffs')" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold transition ${!isFull ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
+                            🔍 Sections modifiées uniquement (${modSections.length + addSections.length + remSections.length})
+                        </button>
+                        <button type="button" onclick="setCompareViewMode('full')" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold transition ${isFull ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
+                            📄 Tout le document (${fullTimeline.length})
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div class="bg-amber-950/40 border border-amber-800/50 p-3.5 rounded-xl text-center">
+                        <span class="text-[11px] font-semibold block">Sections Modifiées</span>
+                        <span class="text-xl font-bold">${stats.modified_count || 0}</span>
+                    </div>
+                    <div class="bg-emerald-950/50 border border-emerald-800/50 p-3.5 rounded-xl text-center">
+                        <span class="text-[11px] font-semibold block">Sections Ajoutées</span>
+                        <span class="text-xl font-bold text-emerald-400">+${stats.added_count || 0}</span>
+                    </div>
+                    <div class="bg-rose-950/40 border border-rose-800/50 p-3.5 rounded-xl text-center">
+                        <span class="text-[11px] font-semibold block">Sections Supprimées</span>
+                        <span class="text-xl font-bold text-rose-400">-${stats.removed_count || 0}</span>
+                    </div>
+                    <div class="bg-slate-950 border border-slate-800 p-3.5 rounded-xl text-center">
+                        <span class="text-[11px] text-slate-400 font-semibold block">Sections Identiques</span>
+                        <span class="text-xl font-bold text-slate-300">${stats.unchanged_count || 0}</span>
+                    </div>
+                </div>
+
+                <!-- Synthèse IA -->
+                <div class="bg-slate-950 border border-slate-800 p-5 rounded-xl space-y-2">
+                    <h4 class="text-xs font-bold uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
+                        <i data-lucide="sparkles" class="w-4 h-4"></i> Synthèse des Impacts & Évolutions
+                    </h4>
+                    <div class="prose prose-invert max-w-none text-xs leading-relaxed">${marked.parse(data.summary || '')}</div>
+                </div>
+
+                ${bodyHtml}
+            `;
+            lucide.createIcons();
         }
     </script>
 </body>

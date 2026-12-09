@@ -364,6 +364,103 @@ class DocumentConverter:
         }
 
     @staticmethod
+    def _accept_docx_revisions_and_strip_comments(body_el) -> Dict[str, int]:
+        """
+        Nettoie en mémoire le XML OOXML d'un document Word (.docx) sans modifier le fichier source :
+        - Accepte toutes les révisions (Track Changes) :
+          * Supprime les lignes de tableau marquées supprimées (<w:trPr><w:del/></w:trPr>)
+          * Supprime le contenu supprimé ou déplacé-origine (<w:del>, <w:moveFrom>, bornes de déplacement)
+          * Déballe (conserve) le contenu inséré ou déplacé-cible (<w:ins>, <w:moveTo>) en remontant ses enfants
+          * Supprime l'historique des modifications de mise en forme (<w:*PrChange>, <w:numberingChange>)
+        - Supprime tous les marqueurs de commentaires (<w:commentRangeStart>, <w:commentRangeEnd>, <w:commentReference>, <w:annotationRef>).
+        """
+        w_ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        stats = {
+            "accepted_insertions": 0,
+            "removed_deletions": 0,
+            "removed_comments": 0,
+            "removed_prop_changes": 0,
+        }
+
+        if body_el is None:
+            return stats
+
+        # 1. Supprimer les lignes de tableau entièrement supprimées en révision (<w:trPr><w:del/></w:trPr>)
+        for tr in list(body_el.iter(f"{w_ns}tr")):
+            tr_pr = tr.find(f"{w_ns}trPr")
+            if tr_pr is not None and tr_pr.find(f"{w_ns}del") is not None:
+                parent = tr.getparent()
+                if parent is not None:
+                    parent.remove(tr)
+                    stats["removed_deletions"] += 1
+
+        # 2. Supprimer les blocs supprimés, déplacés (origine) et bornes de déplacement
+        remove_tags = (
+            f"{w_ns}del",
+            f"{w_ns}moveFrom",
+            f"{w_ns}moveFromRangeStart",
+            f"{w_ns}moveFromRangeEnd",
+            f"{w_ns}moveToRangeStart",
+            f"{w_ns}moveToRangeEnd",
+        )
+        for tag in remove_tags:
+            for el in list(body_el.iter(tag)):
+                parent = el.getparent()
+                if parent is not None:
+                    parent.remove(el)
+                    if tag in (f"{w_ns}del", f"{w_ns}moveFrom"):
+                        stats["removed_deletions"] += 1
+
+        # 3. Accepter les insertions et déplacements (destination) : déballer les enfants dans le parent (bottom-up)
+        unwrap_tags = (f"{w_ns}ins", f"{w_ns}moveTo")
+        for tag in unwrap_tags:
+            # Parcourir en ordre inverse pour gérer proprement les balises imbriquées
+            for el in reversed(list(body_el.iter(tag))):
+                parent = el.getparent()
+                if parent is None:
+                    continue
+                idx = list(parent).index(el)
+                children = list(el)
+                for offset, child in enumerate(children):
+                    parent.insert(idx + offset, child)
+                parent.remove(el)
+                stats["accepted_insertions"] += 1
+
+        # 4. Supprimer tous les marqueurs de commentaires
+        comment_tags = (
+            f"{w_ns}commentRangeStart",
+            f"{w_ns}commentRangeEnd",
+            f"{w_ns}commentReference",
+            f"{w_ns}annotationRef",
+        )
+        for tag in comment_tags:
+            for el in list(body_el.iter(tag)):
+                parent = el.getparent()
+                if parent is not None:
+                    parent.remove(el)
+                    stats["removed_comments"] += 1
+
+        # 5. Supprimer l'historique des révisions de propriétés / mise en forme
+        prop_change_tags = (
+            f"{w_ns}rPrChange",
+            f"{w_ns}pPrChange",
+            f"{w_ns}tblPrChange",
+            f"{w_ns}trPrChange",
+            f"{w_ns}tcPrChange",
+            f"{w_ns}sectPrChange",
+            f"{w_ns}tblGridChange",
+            f"{w_ns}numberingChange",
+        )
+        for tag in prop_change_tags:
+            for el in list(body_el.iter(tag)):
+                parent = el.getparent()
+                if parent is not None:
+                    parent.remove(el)
+                    stats["removed_prop_changes"] += 1
+
+        return stats
+
+    @staticmethod
     async def _convert_docx(
         file_path: str,
         doc_prefix: str,
@@ -374,12 +471,22 @@ class DocumentConverter:
     ) -> tuple[str, int]:
         """
         Conversion Word (.docx) haute fidélité pour le RAG :
+        - Acceptation automatique de toutes les révisions (Track Changes) et suppression des commentaires en mémoire
         - Reconstruction de la hiérarchie des titres (Heading 1..6, Titre 1..6, w:outlineLvl, numérotation 1.2.3)
         - Fil d'Ariane (Breadcrumb) injecté sous forme de tag [DOC | VERSION | SECTION] dans chaque section
         - Répétition du tag de contexte dans les sections longues (> 1400 chars) pour qu'aucun chunk ne perde son contexte
         - Tableaux convertis avec synthèse exhaustive des éléments + répétition d'en-tête par bloc
         """
         doc = docx.Document(file_path)
+        rev_stats = DocumentConverter._accept_docx_revisions_and_strip_comments(doc.element.body)
+        if any(rev_stats.values()):
+            log_event(
+                "CONVERTER-WORD",
+                f"📝 [RÉVISIONS WORD] Nettoyage en mémoire sur '{doc_title}' : "
+                f"{rev_stats['accepted_insertions']} insertion(s) acceptée(s), "
+                f"{rev_stats['removed_deletions']} suppression(s) appliquée(s), "
+                f"{rev_stats['removed_comments']} marqueur(s) de commentaire retiré(s)."
+            )
         md_content = []
         tables_count = len(doc.tables)
 
