@@ -1,9 +1,10 @@
+import datetime
 import json
 import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -110,6 +111,7 @@ class AppBrandingPayload(BaseModel):
     app_name: str = Field(..., min_length=1, max_length=120)
     app_subtitle: str = Field(default="", max_length=180)
     app_logo_text: str = Field(default="", max_length=4)
+    app_logo_height: int = Field(default=44, ge=24, le=120)
 
 
 def _compute_logo_text(app_name: str, logo_text: str) -> str:
@@ -142,6 +144,7 @@ def get_app_branding() -> dict:
         "app_name": settings.APP_NAME or "Administration Albert RAG",
         "app_subtitle": settings.APP_SUBTITLE or "Conversion .md & Gestion des Collections",
         "app_logo_text": settings.APP_LOGO_TEXT or "",
+        "app_logo_height": 44,
     }
     if os.path.exists(APP_SETTINGS_PATH):
         try:
@@ -154,6 +157,12 @@ def get_app_branding() -> dict:
                     data["app_subtitle"] = str(saved["app_subtitle"]).strip()
                 if "app_logo_text" in saved and saved["app_logo_text"] is not None:
                     data["app_logo_text"] = str(saved["app_logo_text"]).strip()
+                if "app_logo_height" in saved and saved["app_logo_height"] is not None:
+                    try:
+                        h = int(saved["app_logo_height"])
+                        data["app_logo_height"] = max(24, min(120, h))
+                    except (ValueError, TypeError):
+                        pass
         except Exception:
             pass
     data["effective_logo_text"] = _compute_logo_text(data["app_name"], data["app_logo_text"])
@@ -167,6 +176,7 @@ def save_app_branding(payload: AppBrandingPayload) -> dict:
         "app_name": payload.app_name.strip(),
         "app_subtitle": (payload.app_subtitle or "").strip(),
         "app_logo_text": (payload.app_logo_text or "").strip()[:4],
+        "app_logo_height": max(24, min(120, int(payload.app_logo_height or 44))),
     }
     with open(APP_SETTINGS_PATH, "w", encoding="utf-8") as f:
         json.dump(record, f, ensure_ascii=False, indent=2)
@@ -293,6 +303,53 @@ async def update_albert_models_config(payload: ModelsConfigPayload):
         "saved": saved,
         "report": report,
     }
+
+PROJECT_ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _resolve_documentation_path() -> str:
+    """Résout le chemin du fichier DOCUMENTATION.md à la racine du projet (repli sur README.md)."""
+    for candidate in ("DOCUMENTATION.md", "README.md"):
+        p = os.path.join(PROJECT_ROOT_DIR, candidate)
+        if os.path.isfile(p):
+            return p
+    return ""
+
+
+@app.get(f"{settings.API_V1_STR}/docs/content")
+async def get_documentation_content():
+    """Retourne le contenu Markdown de la documentation complète de l'outil."""
+    doc_path = _resolve_documentation_path()
+    if not doc_path:
+        raise HTTPException(status_code=404, detail="Fichier de documentation introuvable.")
+    with open(doc_path, "r", encoding="utf-8") as f:
+        content = f.read()
+    st = os.stat(doc_path)
+    updated_at = datetime.datetime.fromtimestamp(st.st_mtime).strftime("%d/%m/%Y à %H:%M")
+    return {
+        "title": "Documentation — Administration Albert RAG",
+        "filename": os.path.basename(doc_path),
+        "content": content,
+        "updated_at": updated_at,
+        "size_bytes": st.st_size,
+    }
+
+
+@app.get(f"{settings.API_V1_STR}/docs/download")
+async def download_documentation():
+    """Télécharge le fichier DOCUMENTATION.md."""
+    doc_path = _resolve_documentation_path()
+    if not doc_path:
+        raise HTTPException(status_code=404, detail="Fichier de documentation introuvable.")
+    with open(doc_path, "r", encoding="utf-8") as f:
+        content = f.read()
+    fname = os.path.basename(doc_path)
+    return Response(
+        content=content.encode("utf-8"),
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
 
 if __name__ == "__main__":
     import uvicorn

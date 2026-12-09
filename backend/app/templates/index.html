@@ -803,6 +803,11 @@
                         <span class="hidden sm:inline">Journaux</span>
                     </button>
 
+                    <button onclick="openDocumentationModal()" class="px-3 py-1.5 sm:py-2 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 text-xs font-semibold rounded-xl transition flex items-center gap-1.5" title="Consulter la documentation complète de l'outil">
+                        <i data-lucide="book-open" class="w-4 h-4 text-cyan-400"></i>
+                        <span class="hidden sm:inline">Documentation</span>
+                    </button>
+
                     <!-- Logout Button -->
                     <button onclick="handleLogout()" class="px-3 py-1.5 sm:py-2 bg-slate-900 hover:bg-rose-950/40 text-slate-300 hover:text-rose-300 border border-slate-800 text-xs font-semibold rounded-xl transition flex items-center gap-1.5" title="Se déconnecter de l'administration">
                         <i data-lucide="log-out" class="w-4 h-4 text-rose-400"></i>
@@ -1614,6 +1619,57 @@
 
     </main>
 
+    <!-- Modal Documentation intégrée -->
+    <div id="modal-documentation" class="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center hidden p-3 sm:p-5">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-6xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+            <!-- Header -->
+            <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-slate-800 bg-slate-950/60">
+                <div>
+                    <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                        <i data-lucide="book-open" class="w-5 h-5 text-cyan-400"></i>
+                        <span>Documentation de l'outil</span>
+                        <span id="doc-updated-badge" class="hidden text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700"></span>
+                    </h3>
+                    <p class="text-xs text-slate-400 mt-0.5">Guide complet d'architecture, configuration, utilisation de l'interface et référence API REST.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="relative">
+                        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                        <input type="text" id="doc-search-input" oninput="filterDocumentationTOC()" placeholder="Rechercher une section..." class="bg-slate-900 border border-slate-700 text-white rounded-xl pl-8 pr-3 py-1.5 text-xs w-44 sm:w-52 focus:ring-2 focus:ring-cyan-500 focus:outline-none">
+                    </div>
+                    <a href="/docs" target="_blank" rel="noopener" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 text-xs font-semibold rounded-xl transition inline-flex items-center gap-1.5" title="Ouvrir la spécification OpenAPI interactive (Swagger)">
+                        <i data-lucide="code-2" class="w-3.5 h-3.5 text-indigo-400"></i> API Swagger
+                    </a>
+                    <a href="/api/v1/docs/download" download="DOCUMENTATION.md" class="px-3 py-1.5 bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-semibold rounded-xl transition inline-flex items-center gap-1.5" title="Télécharger DOCUMENTATION.md">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i> .MD
+                    </a>
+                    <button onclick="openDocumentationModal(true)" class="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xl border border-slate-700 transition" title="Recharger la documentation">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="closeDocumentationModal()" aria-label="Fermer" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Body: Sidebar TOC + Markdown content -->
+            <div class="flex flex-1 min-h-0 overflow-hidden">
+                <aside class="hidden md:flex flex-col w-64 shrink-0 border-r border-slate-800 bg-slate-950/40 p-4 overflow-y-auto custom-scrollbar">
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">Sommaire</p>
+                    <nav id="doc-toc-list" class="space-y-1 text-xs"></nav>
+                </aside>
+                <div id="doc-scroll-container" class="flex-1 overflow-y-auto custom-scrollbar p-6 sm:p-8">
+                    <div id="doc-markdown-body" class="prose prose-invert max-w-none space-y-4 text-sm text-slate-200 leading-relaxed">
+                        <div class="py-12 text-center text-slate-400">
+                            <i data-lucide="loader-2" class="w-6 h-6 animate-spin mx-auto text-cyan-400 mb-2"></i>
+                            Chargement de la documentation...
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal Logs LLM & API -->
     <div id="modal-logs" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
         <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl w-full max-w-5xl space-y-4 shadow-2xl flex flex-col max-h-[88vh]">
@@ -2189,6 +2245,11 @@
                         </button>
                     </div>
                     <p class="text-[11px] text-slate-500 mt-1">Formats : PNG, SVG, JPG, WEBP (max 5 Mo). Vous pouvez aussi déposer un fichier <code class="font-mono">style/logo.png</code> (ou <code class="font-mono">.svg</code>).</p>
+                    <div id="app-cfg-logo-size-row" class="mt-2.5 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 flex items-center gap-3">
+                        <label for="app-cfg-logo-height" class="text-[11px] font-semibold text-slate-300 whitespace-nowrap">Hauteur du logo</label>
+                        <input type="range" id="app-cfg-logo-height" min="24" max="96" step="2" value="44" oninput="updateAppSettingsPreview()" class="flex-1 accent-blue-500 cursor-pointer">
+                        <span id="app-cfg-logo-height-val" class="text-[11px] font-mono text-blue-300 w-11 text-right">44 px</span>
+                    </div>
                 </div>
 
                 <div>
@@ -2268,26 +2329,38 @@
             app_subtitle: "Conversion .md & Gestion des Collections",
             app_logo_text: "",
             effective_logo_text: "A",
-            app_logo_url: ""
+            app_logo_url: "",
+            app_logo_height: 44
         };
 
-        function _renderBrandLogoElement(el, logoUrl, monogramText, isLarge = false) {
+        function _renderBrandLogoElement(el, logoUrl, monogramText, isLarge = false, logoHeight = 44) {
             if (!el) return;
             const gradientClasses = ['bg-gradient-to-tr', 'from-blue-600', 'to-indigo-500', 'shadow-lg', 'shadow-blue-500/20', 'shadow-blue-500/25'];
+            const squareClasses = isLarge ? ['w-14', 'h-14'] : ['w-9', 'h-9'];
+            const safeHeight = Math.max(24, Math.min(120, parseInt(logoHeight, 10) || 44));
             if (logoUrl) {
                 gradientClasses.forEach(c => el.classList.remove(c));
+                squareClasses.forEach(c => el.classList.remove(c));
                 el.classList.add('overflow-hidden');
+                const targetH = isLarge ? Math.min(120, Math.round(safeHeight * 1.35)) : safeHeight;
+                el.style.height = `${targetH}px`;
+                el.style.width = 'auto';
+                el.style.maxWidth = isLarge ? '260px' : '220px';
                 el.innerHTML = '';
                 const img = document.createElement('img');
                 img.src = logoUrl;
                 img.alt = 'Logo';
-                img.className = isLarge ? 'w-full h-full object-contain' : 'w-full h-full object-contain';
+                img.className = 'h-full w-auto max-w-full object-contain';
                 img.onerror = () => {
-                    _renderBrandLogoElement(el, '', monogramText, isLarge);
+                    _renderBrandLogoElement(el, '', monogramText, isLarge, safeHeight);
                 };
                 el.appendChild(img);
             } else {
                 gradientClasses.forEach(c => el.classList.add(c));
+                squareClasses.forEach(c => el.classList.add(c));
+                el.style.height = '';
+                el.style.width = '';
+                el.style.maxWidth = '';
                 el.innerHTML = '';
                 el.textContent = monogramText || 'A';
             }
@@ -2302,13 +2375,15 @@
             const rawLogo = (branding.app_logo_text || "").trim();
             const logo = (branding.effective_logo_text || rawLogo || (name[0] || "A")).slice(0, 4).toUpperCase();
             const logoUrl = (branding.app_logo_url || "").trim();
+            const logoHeight = Math.max(24, Math.min(120, parseInt(branding.app_logo_height, 10) || 44));
 
             currentAppBranding = {
                 app_name: name,
                 app_subtitle: subtitle,
                 app_logo_text: rawLogo,
                 effective_logo_text: logo,
-                app_logo_url: logoUrl
+                app_logo_url: logoUrl,
+                app_logo_height: logoHeight
             };
 
             document.title = subtitle ? `${name} - ${subtitle}` : name;
@@ -2324,9 +2399,9 @@
                 hSub.textContent = subtitle;
                 hSub.classList.toggle('hidden', !subtitle);
             }
-            _renderBrandLogoElement(hLogo, logoUrl, logo, false);
+            _renderBrandLogoElement(hLogo, logoUrl, logo, false, logoHeight);
             if (lTitle) lTitle.textContent = name;
-            _renderBrandLogoElement(lLogo, logoUrl, logo, true);
+            _renderBrandLogoElement(lLogo, logoUrl, logo, true, logoHeight);
         }
 
         async function loadAppBranding() {
@@ -2344,6 +2419,8 @@
             document.getElementById('app-cfg-name').value = currentAppBranding.app_name || "";
             document.getElementById('app-cfg-subtitle').value = currentAppBranding.app_subtitle || "";
             document.getElementById('app-cfg-logo').value = currentAppBranding.app_logo_text || "";
+            const hInput = document.getElementById('app-cfg-logo-height');
+            if (hInput) hInput.value = String(currentAppBranding.app_logo_height || 44);
             document.getElementById('app-cfg-status').classList.add('hidden');
             updateAppSettingsPreview();
             lucide.createIcons();
@@ -2359,12 +2436,16 @@
             const rawLogo = (document.getElementById('app-cfg-logo').value || "").trim();
             const logo = (rawLogo || name[0] || "A").slice(0, 4).toUpperCase();
             const logoUrl = currentAppBranding.app_logo_url || "";
+            const hInput = document.getElementById('app-cfg-logo-height');
+            const logoHeight = hInput ? Math.max(24, Math.min(120, parseInt(hInput.value, 10) || 44)) : (currentAppBranding.app_logo_height || 44);
+            const hVal = document.getElementById('app-cfg-logo-height-val');
+            if (hVal) hVal.textContent = `${logoHeight} px`;
 
             document.getElementById('app-cfg-preview-name').textContent = name;
             const subEl = document.getElementById('app-cfg-preview-subtitle');
             subEl.textContent = subtitle;
             subEl.classList.toggle('hidden', !subtitle);
-            _renderBrandLogoElement(document.getElementById('app-cfg-preview-logo'), logoUrl, logo, false);
+            _renderBrandLogoElement(document.getElementById('app-cfg-preview-logo'), logoUrl, logo, false, logoHeight);
             const delBtn = document.getElementById('btn-app-cfg-delete-logo');
             if (delBtn) delBtn.classList.toggle('hidden', !logoUrl);
         }
@@ -2426,6 +2507,8 @@
             const name = document.getElementById('app-cfg-name').value.trim();
             const subtitle = document.getElementById('app-cfg-subtitle').value.trim();
             const logoText = document.getElementById('app-cfg-logo').value.trim();
+            const hInput = document.getElementById('app-cfg-logo-height');
+            const logoHeight = hInput ? Math.max(24, Math.min(120, parseInt(hInput.value, 10) || 44)) : 44;
             const statusBox = document.getElementById('app-cfg-status');
 
             if (!name) {
@@ -2448,7 +2531,8 @@
                     body: JSON.stringify({
                         app_name: name,
                         app_subtitle: subtitle,
-                        app_logo_text: logoText
+                        app_logo_text: logoText,
+                        app_logo_height: logoHeight
                     })
                 });
                 const data = await res.json().catch(() => ({}));
@@ -2481,6 +2565,7 @@
                 ['modal-models-config', closeModelsConfigModal],
                 ['modal-app-settings', closeAppSettingsModal],
                 ['modal-collection', closeCreateCollectionModal],
+                ['modal-documentation', closeDocumentationModal],
                 ['modal-logs', closeLogsModal]
             ];
 
@@ -3537,6 +3622,124 @@
         let currentLogsOffset = 0;
         let currentLogsLimit = 100;
         let logsSearchDebounce = null;
+
+        let cachedDocumentationData = null;
+
+        async function openDocumentationModal(forceReload = false) {
+            const modal = document.getElementById('modal-documentation');
+            if (!modal) return;
+            modal.classList.remove('hidden');
+            const bodyEl = document.getElementById('doc-markdown-body');
+            const tocEl = document.getElementById('doc-toc-list');
+            const badgeEl = document.getElementById('doc-updated-badge');
+
+            if (!cachedDocumentationData || forceReload) {
+                bodyEl.innerHTML = '<div class="py-12 text-center text-slate-400"><i data-lucide="loader-2" class="w-6 h-6 animate-spin mx-auto text-cyan-400 mb-2"></i> Chargement de la documentation...</div>';
+                lucide.createIcons();
+                try {
+                    const res = await fetch(`${API_BASE}/docs/content`);
+                    if (!res.ok) throw new Error('Documentation indisponible');
+                    cachedDocumentationData = await res.json();
+                } catch (err) {
+                    bodyEl.innerHTML = `<p class="text-xs text-rose-400 py-8 text-center">Impossible de charger la documentation : ${err.message}</p>`;
+                    return;
+                }
+            }
+
+            if (badgeEl && cachedDocumentationData.updated_at) {
+                badgeEl.innerText = `Maj : ${cachedDocumentationData.updated_at}`;
+                badgeEl.classList.remove('hidden');
+            }
+
+            const mdText = cachedDocumentationData.content || '';
+            const rawHtml = (window.marked && typeof window.marked.parse === 'function')
+                ? window.marked.parse(mdText)
+                : `<pre class="whitespace-pre-wrap text-xs">${mdText.replace(/</g, '&lt;')}</pre>`;
+            bodyEl.innerHTML = rawHtml;
+
+            // Style Markdown elements cleanly
+            bodyEl.querySelectorAll('h1').forEach(el => el.className = 'text-2xl font-extrabold text-white border-b border-slate-800 pb-3 mb-4');
+            bodyEl.querySelectorAll('h2').forEach(el => el.className = 'text-lg font-bold text-cyan-300 border-b border-slate-800/80 pb-2 mt-8 mb-3 scroll-mt-4');
+            bodyEl.querySelectorAll('h3').forEach(el => el.className = 'text-base font-bold text-indigo-300 mt-6 mb-2 scroll-mt-4');
+            bodyEl.querySelectorAll('h4').forEach(el => el.className = 'text-sm font-bold text-slate-100 mt-4 mb-1.5 scroll-mt-4');
+            bodyEl.querySelectorAll('ul').forEach(el => el.className = 'list-disc pl-5 space-y-1.5 text-slate-300');
+            bodyEl.querySelectorAll('ol').forEach(el => el.className = 'list-decimal pl-5 space-y-1.5 text-slate-300');
+            bodyEl.querySelectorAll('p').forEach(el => el.className = 'text-slate-300 leading-relaxed');
+            bodyEl.querySelectorAll('hr').forEach(el => el.className = 'border-slate-800 my-6');
+            bodyEl.querySelectorAll('code').forEach(el => {
+                if (el.parentElement && el.parentElement.tagName === 'PRE') return;
+                el.className = 'px-1.5 py-0.5 rounded bg-slate-800/90 text-cyan-300 font-mono text-[12px]';
+            });
+            bodyEl.querySelectorAll('pre').forEach(pre => {
+                const code = pre.querySelector('code');
+                if (code && code.classList.contains('language-mermaid')) {
+                    const div = document.createElement('div');
+                    div.className = 'mermaid my-5 p-4 rounded-xl bg-slate-950 border border-slate-800 overflow-x-auto flex justify-center';
+                    div.textContent = code.textContent;
+                    pre.replaceWith(div);
+                } else {
+                    pre.className = 'p-4 rounded-xl bg-slate-950 border border-slate-800 overflow-x-auto text-xs font-mono text-slate-200 my-3 custom-scrollbar';
+                }
+            });
+            bodyEl.querySelectorAll('table').forEach(tbl => {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'overflow-x-auto my-4 rounded-xl border border-slate-800 custom-scrollbar';
+                tbl.parentNode.insertBefore(wrapper, tbl);
+                wrapper.appendChild(tbl);
+                tbl.className = 'w-full text-left text-xs border-collapse';
+                tbl.querySelectorAll('thead').forEach(th => th.className = 'bg-slate-950 text-slate-300 uppercase text-[10px] font-bold');
+                tbl.querySelectorAll('th').forEach(cell => cell.className = 'p-2.5 border-b border-slate-800');
+                tbl.querySelectorAll('td').forEach(cell => cell.className = 'p-2.5 border-b border-slate-800/60 text-slate-300 align-top');
+            });
+
+            // Build interactive Table of Contents from h2 & h3
+            const headings = Array.from(bodyEl.querySelectorAll('h2, h3'));
+            tocEl.innerHTML = '';
+            headings.forEach((h, idx) => {
+                const hid = `doc-sec-${idx}`;
+                h.id = hid;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.dataset.tocText = (h.textContent || '').toLowerCase();
+                btn.className = h.tagName === 'H2'
+                    ? 'w-full text-left px-2.5 py-1.5 rounded-lg text-slate-200 hover:bg-slate-800 hover:text-cyan-300 font-semibold transition truncate block'
+                    : 'w-full text-left pl-5 pr-2.5 py-1 rounded-lg text-slate-400 hover:bg-slate-800/70 hover:text-white transition truncate block text-[11px]';
+                btn.title = h.textContent;
+                btn.textContent = h.textContent;
+                btn.onclick = () => {
+                    h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                };
+                tocEl.appendChild(btn);
+            });
+
+            // Render Mermaid diagrams if available
+            if (window.mermaid) {
+                try {
+                    const isLight = ['light', 'official'].includes(document.documentElement.getAttribute('data-theme'));
+                    mermaid.initialize({ startOnLoad: false, theme: isLight ? 'default' : 'dark', securityLevel: 'loose' });
+                    await mermaid.run({ nodes: bodyEl.querySelectorAll('.mermaid') });
+                } catch (mErr) {
+                    console.warn('Mermaid doc render warning:', mErr);
+                }
+            }
+            lucide.createIcons();
+            filterDocumentationTOC();
+        }
+
+        function filterDocumentationTOC() {
+            const q = (document.getElementById('doc-search-input')?.value || '').trim().toLowerCase();
+            const tocEl = document.getElementById('doc-toc-list');
+            if (!tocEl) return;
+            tocEl.querySelectorAll('button').forEach(btn => {
+                const txt = btn.dataset.tocText || '';
+                btn.style.display = (!q || txt.includes(q)) ? 'block' : 'none';
+            });
+        }
+
+        function closeDocumentationModal() {
+            const modal = document.getElementById('modal-documentation');
+            if (modal) modal.classList.add('hidden');
+        }
 
         async function openLogsModal() {
             currentLogsOffset = 0;
